@@ -17,6 +17,7 @@
 | `history` | past sessions and estimated costs | `--json` |
 | `down` | final sync, deletes everything cloud-desk made, verifies | `--dry-run`, `--json`, `-y`, `--all`, `--skip-sync` |
 | `storage ls / create / rm / pull` | storage profiles | `--json` (ls), `--region`, `--part`, `--to`, `-y` |
+| `storage lock / unlock NAME` | sets, changes or removes a profile password | asks for it (hidden); `create --lock` sets one |
 | `image ls / build / rm` | the desktop image | `--json` (ls), `--region`, `-y` |
 | `exp init [DIR]` | writes a commented experiment.toml | |
 | `exp run SPEC` | plans, creates, runs, streams, collects, deletes | `--dry-run`, `--detach`, `-y`, `--json` (with `--dry-run` or `--detach`), `-v` |
@@ -36,6 +37,7 @@ or `g2-standard-4` (L4), and the region from `CDESK_REGION`. `--json` on `up` im
 | 1 | error (message on stderr) |
 | 2 | desktop setup failed or didn't finish (`cdesk logs`) |
 | 3 | final home sync failed during `down`; the VM was kept |
+| 4 | the storage profile is locked: password missing or wrong |
 
 ## JSON shapes
 
@@ -61,7 +63,7 @@ running), `final_sync` (profile name, or null). After `down -y --json`: the same
 
 `doctor --json`: `{"ok": bool, "checks": [{"name", "ok", "detail", "fix", "required"}]}`.
 
-`storage ls --json`: per profile `name, region, home, cloud, sa, ok, in_use, home_bytes, cloud_bytes,
+`storage ls --json`: per profile `name, region, home, cloud, sa, ok, in_use, locked, home_bytes, cloud_bytes,
 month_usd, price_gib_mo, egress_gib`.
 
 `image ls --json`: per image `name, status, created, age_days, disk_gb, archive_gib, location, month_usd,

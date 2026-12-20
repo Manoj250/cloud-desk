@@ -19,6 +19,8 @@ description: Operate cloud-desk, the `cdesk` CLI in this repo, for the user. Lau
 - **Use `cdesk`, not raw `gcloud`**, to create or delete anything; it never touches resources it didn't create.
 - **Finish clean.** After a session, `cdesk down --dry-run --json` must list no `items`, unless the user
   wants the desktop kept.
+- **Locked profiles:** never ask for a profile password in chat, guess it or work around the lock. Have the user
+  run the command themselves, or set `CDESK_PROFILE_PASSWORD` in their own shell.
 - **Keep `.env` and `.state/` private**: don't print, upload or commit them.
 
 ## Start
@@ -118,4 +120,5 @@ cdesk exp attach ID                                 # streams until done, then c
 | `no zone ... could create` | spot capacity is out: try another region (`cdesk prices --json`) or on-demand |
 | Quota warning in a dry run | tell the user which quota to raise (IAM & Admin → Quotas) |
 | Moonlight remembers an older PC | the user deletes that PC in Moonlight, then `cdesk connect` again |
+| Exit code 4 (profile locked or wrong password) | the user runs it themselves (see Rules) |
 | `profile ... lives in REGION` | launch in that region, or drop `--profile` |

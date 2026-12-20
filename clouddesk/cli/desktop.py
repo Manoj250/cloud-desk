@@ -6,20 +6,23 @@ import time
 from dataclasses import asdict
 
 from .. import compute, config, costs, desktop, gcp, image, moonlight, pricing, state, storage, util
-from .term import confirm, egress_dest, emit, pick
+from .term import confirm, egress_dest, emit, pick, profile_password
 
 SETUP_TIMEOUT_MIN = 25
 VM_ATTRS = ("wine", "apps", "packages", "sync", "sync-last", "home-bytes", "image")
 COST_KEYS = ("hours", "fixed", "egress", "egress_gib", "ingress_gib", "total", "left_min")
 
 
-def _profile(project: str, name: str | None, region: str | None) -> dict | None:
+def _profile(project: str, name: str | None, region: str | None, interactive: bool, dry_run: bool) -> dict | None:
     if not name or name == "none":
         return None
     p = storage.get(project, name)
     if region and region != p["region"]:
         util.die(f"profile {p['name']!r} lives in {p['region']}; drop --region or pick that region")
-    return storage.for_launch(project, p["name"], p["region"])
+    if dry_run:
+        return storage.resolve(project, p["name"], p["region"])
+    password = profile_password(project, p["name"], interactive)
+    return storage.for_launch(project, p["name"], p["region"], password)
 
 
 def _region(project: str, wanted: str | None, profile: dict | None, interactive: bool) -> str:
@@ -54,7 +57,7 @@ def plan_up(a) -> dict:
     project = gcp.active_project()
     skus = pricing.catalog()
     dest = egress_dest(interactive)
-    profile = _profile(project, a.profile, a.region)
+    profile = _profile(project, a.profile, a.region, interactive, a.dry_run)
     region = _region(project, a.region, profile, interactive)
     spec = _spec(project, region, a, skus, dest, interactive)
     rates = pricing.rates(skus, region, spec, dest, a.disk)

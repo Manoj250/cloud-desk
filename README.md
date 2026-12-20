@@ -138,7 +138,7 @@ cdesk allow-ip            point the stream firewall at your current IP
 cdesk logs                the VM's setup log
 cdesk history             past sessions with estimated costs
 cdesk down                final sync, then delete everything cloud-desk created, and verify
-cdesk storage ls | create | rm | pull
+cdesk storage ls | create | rm | pull | lock | unlock
 cdesk image ls | build | rm
 cdesk exp init | run | ls | attach | logs | stop | prune
 cdesk gui
@@ -230,6 +230,20 @@ cdesk storage rm main                    # type the name to confirm; deletes eve
 - **Keep the synced home small** (the GUI warns past 10 GiB): it is copied back at every boot.
   Put large files in `~/Cloud`.
 - A profile's VM must run in the profile's region (same-region traffic to the buckets is free).
+
+### Password lock (optional)
+
+```powershell
+cdesk storage lock main        # set or change the password (typed, never shown)
+cdesk storage unlock main      # remove it
+```
+
+Or use **Password** in the Storage tab, or set one while creating a profile. A locked profile needs its password
+to launch with, download or delete. Teardown never asks, so a VM can always be shut down. Scripts can pass it in
+the `CDESK_PROFILE_PASSWORD` environment variable.
+
+Only a salted scrypt hash is kept, in the local `.state/history.db`. That makes it a lock on cloud-desk on this
+PC, not encryption: anyone with access to the Google Cloud project, or to that file, can get around it.
 
 ### Your own packages: `~/.cdesk/packages.txt`
 
@@ -406,6 +420,7 @@ clouddesk/
   desktop.py      desktop launch, final sync, teardown
   doctor.py       setup checks
   storage.py      storage profiles
+  locks.py        optional profile passwords
   image.py        the desktop image
   moonlight.py    Sunshine identity, Moonlight pairing and streaming
   costs.py        cost estimates and the history database
@@ -430,7 +445,8 @@ What makes the CLI easy to automate:
 - `up --dry-run`, `down --dry-run` and `exp run --dry-run` show the plan; `-y` / `--json` never prompt.
 - `exp run -y --detach --json` starts an experiment and prints its ID; `exp status ID --json` follows it.
 - `up --json` returns once the desktop is ready; `cdesk wait` does the same for a desktop that's already launching.
-- Exit codes: `0` done, `1` error, `2` desktop setup failed, `3` final sync failed (the VM was kept).
+- Exit codes: `0` done, `1` error, `2` desktop setup failed, `3` final sync failed (the VM was kept),
+  `4` a profile password is missing or wrong.
 
 ## Development
 

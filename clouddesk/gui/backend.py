@@ -9,7 +9,7 @@ import time
 import traceback
 import webbrowser
 
-from .. import compute, config, costs, desktop, gcp, image, moonlight, pricing, scripts, state, storage, util
+from .. import compute, config, costs, desktop, gcp, image, locks, moonlight, pricing, scripts, state, storage, util
 
 RESOLUTIONS = ["1280x720", "1600x900", "1920x1080"]
 GPU_LABELS = {"none": "None", "t4": "NVIDIA T4", "l4": "NVIDIA L4"}
@@ -146,9 +146,11 @@ class Backend:
     def launch_choices(self) -> dict:
         """Profile and image pickers (no bucket sizes, so it stays quick)."""
         new = image.newest(self.project)
+        locked = locks.locked_names(self.project)
         return {
             "profiles": [
-                {"name": p["name"], "region": p["region"], "ok": p["ok"]} for p in storage.profiles(self.project)
+                {"name": p["name"], "region": p["region"], "ok": p["ok"], "locked": p["name"] in locked}
+                for p in storage.profiles(self.project)
             ],
             "image": image.info(new) if new else None,
         }
@@ -162,16 +164,26 @@ class Backend:
             "recipe": scripts.recipe_hash(),
         }
 
-    def create_profile(self, name: str, region: str) -> None:
-        storage.create(self.project, name, region)
+    def create_profile(self, name: str, region: str, password: str | None = None) -> None:
+        storage.create(self.project, name, region, password)
 
-    def delete_profile(self, name: str, typed: str) -> None:
+    def lock_profile(self, name: str, new: str | None, current: str | None) -> None:
+        """Set or change a profile's password; an empty new password removes it."""
+        name = storage.get(self.project, name)["name"]
+        if new:
+            locks.set_password(self.project, name, new, current)
+            self.log(f"Profile {name!r} is locked with a password.")
+        else:
+            locks.remove(self.project, name, current)
+            self.log(f"Password removed from profile {name!r}.")
+
+    def delete_profile(self, name: str, typed: str, password: str | None = None) -> None:
         if typed != name:
             util.die("type the profile's name exactly to delete it")
-        storage.delete(self.project, name)
+        storage.delete(self.project, name, password)
 
-    def pull_profile(self, name: str, part: str | None) -> None:
-        dest = storage.pull(self.project, name, part or "both")
+    def pull_profile(self, name: str, part: str | None, password: str | None = None) -> None:
+        dest = storage.pull(self.project, name, part or "both", password=password)
         if hasattr(os, "startfile"):
             os.startfile(dest)
 
@@ -189,7 +201,9 @@ class Backend:
     def launch(self, p: dict) -> None:
         if self.st:
             util.die("a VM is already running")
-        prof = storage.for_launch(self.project, p["profile"], p["region"]) if p.get("profile") else None
+        prof = None
+        if p.get("profile"):
+            prof = storage.for_launch(self.project, p["profile"], p["region"], p.get("password"))
         img = image.resolve(self.project, p.get("image", "auto"))
         disk = int(p.get("disk_gb") or config.DISK_GB)
         mbps = int(p.get("mbps") or config.STREAM_MBPS)

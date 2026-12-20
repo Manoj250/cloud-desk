@@ -41,6 +41,7 @@ def _queries(b, q: dict) -> dict:
 
 def _actions(b, p: dict) -> dict:
     """path -> (job label, function, args)."""
+    name, password = p.get("name", ""), p.get("password")
     return {
         "/api/launch": ("Launching VM", b.launch, (p,)),
         "/api/connect": ("Connecting Moonlight", b.connect, (p.get("mbps"),)),
@@ -50,9 +51,10 @@ def _actions(b, p: dict) -> dict:
         "/api/serial": ("Reading VM log", b.serial, ()),
         "/api/cost-now": ("Updating cost", b.tick, ()),
         "/api/down": ("Tearing down", b.down, (bool(p.get("force")),)),
-        "/api/profile-create": ("Creating profile", b.create_profile, (p.get("name", ""), p.get("region", ""))),
-        "/api/profile-delete": ("Deleting profile", b.delete_profile, (p.get("name", ""), p.get("confirm", ""))),
-        "/api/profile-pull": ("Downloading profile", b.pull_profile, (p.get("name", ""), p.get("part"))),
+        "/api/profile-create": ("Creating profile", b.create_profile, (name, p.get("region", ""), password)),
+        "/api/profile-lock": ("Updating profile password", b.lock_profile, (name, p.get("new"), password)),
+        "/api/profile-delete": ("Deleting profile", b.delete_profile, (name, p.get("confirm", ""), password)),
+        "/api/profile-pull": ("Downloading profile", b.pull_profile, (name, p.get("part"), password)),
         "/api/image-build": ("Building image", b.build_image, (p.get("region", ""),)),
         "/api/image-delete": ("Deleting image", b.delete_image, (p.get("name", ""),)),
     }

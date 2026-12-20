@@ -1,6 +1,6 @@
 import pytest
 
-from clouddesk import storage, util
+from clouddesk import gcp, storage, util
 
 
 @pytest.mark.parametrize("name", ["a", "main", "gaming-2", "x" * 20])
@@ -79,3 +79,19 @@ def test_delete_refuses_profile_in_use(fake_gcloud, monkeypatch):
     with pytest.raises(util.CdeskError, match="in use"):
         storage.delete("proj", "main")
     assert not fake_gcloud.called("storage", "rm")
+
+
+def test_bucket_bytes_adds_up_every_page(monkeypatch):
+    pages = {
+        None: {"items": [{"size": "10"}, {"size": "5"}], "nextPageToken": "a/b="},
+        "a%2Fb%3D": {"items": [{"size": "7"}]},
+    }
+    monkeypatch.setattr(gcp, "api_get", lambda url: pages[url.split("pageToken=")[1] if "pageToken=" in url else None])
+    assert storage.bucket_bytes("b") == 22
+
+
+def test_bucket_bytes_of_an_empty_or_unreachable_bucket(monkeypatch):
+    monkeypatch.setattr(gcp, "api_get", lambda url: {})
+    assert storage.bucket_bytes("b") == 0
+    monkeypatch.setattr(gcp, "api_get", lambda url: (_ for _ in ()).throw(OSError("offline")))
+    assert storage.bucket_bytes("b") is None and storage.bucket_bytes(None) is None

@@ -47,7 +47,7 @@
   /* form */
   label.f { display: block; }
   label.f > span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
-  select, input[type=text], input[type=number] { width: 100%; padding: 9px 11px; border-radius: 10px;
+  select, input[type=text], input[type=password], input[type=number] { width: 100%; padding: 9px 11px; border-radius: 10px;
     background: var(--panel2); border: 1px solid var(--line); outline: none; appearance: none; }
   select { background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
       linear-gradient(135deg, var(--muted) 50%, transparent 50%);
@@ -148,7 +148,7 @@
     display: flex; gap: 12px; align-items: center; }
   .imgrow .grow { flex: 1; } .imgrow .nm { font-family: var(--mono); font-size: 13px; }
   .stale { color: var(--warn); font-size: 12px; margin-top: 3px; }
-  .dialog input { margin-top: 12px; }
+  .dialog label.f { margin-top: 12px; }
   ::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-thumb { background: #243049; border-radius: 10px; }
 </style>
 </head>
@@ -296,7 +296,7 @@
 
 <div class="modal" id="modal"><div class="dialog">
   <h3 id="mTitle"></h3><div class="body" id="mBody"></div>
-  <input type="text" id="mInput" class="hidden" spellcheck="false">
+  <div id="mFields"></div>
   <div class="btns"><button class="btn" id="mNo">Cancel</button><button class="btn primary" id="mYes">OK</button></div>
 </div></div>
 <div class="toast" id="toast"></div>
@@ -317,17 +317,37 @@ async function api(path, body) {
 const money = (v, d = 3) => "$" + (v || 0).toFixed(d);
 const hm = mins => { mins = Math.max(0, Math.floor(mins)); return `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m`; };
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("on"), 2200); }
-function confirmBox(title, body, yes = "OK", danger = false, input = null) {
+/* Modal dialog. Resolves to false on cancel; true, or {key: value} when it has fields [{key, label, password}]. */
+function dialog(title, body, yes, danger, fields = []) {
   return new Promise(res => {
     $("mTitle").textContent = title; $("mBody").textContent = body; $("mYes").textContent = yes;
     $("mYes").className = "btn " + (danger ? "danger" : "primary");
-    $("mInput").classList.toggle("hidden", input === null); $("mInput").value = ""; $("mInput").placeholder = input || "";
+    $("mFields").innerHTML = "";
+    const inputs = fields.map(f => {
+      const label = document.createElement("label"), span = document.createElement("span"), el = document.createElement("input");
+      label.className = "f"; span.textContent = f.label; el.spellcheck = false;
+      el.type = f.password ? "password" : "text"; el.autocomplete = f.password ? "new-password" : "off";
+      label.append(span, el); $("mFields").append(label);
+      return el;
+    });
     $("modal").classList.add("on");
-    if (input !== null) setTimeout(() => $("mInput").focus(), 50);
-    const done = v => { $("modal").classList.remove("on"); $("mYes").onclick = $("mNo").onclick = null;
-      res(v && input !== null ? $("mInput").value.trim() : v); };
+    if (inputs.length) setTimeout(() => inputs[0].focus(), 50);
+    const done = ok => {
+      const values = Object.fromEntries(fields.map((f, i) => [f.key, f.password ? inputs[i].value : inputs[i].value.trim()]));
+      $("modal").classList.remove("on"); $("mFields").innerHTML = ""; $("mYes").onclick = $("mNo").onclick = null;
+      res(ok && fields.length ? values : ok);
+    };
+    inputs.forEach(el => el.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); done(true); } });
     $("mYes").onclick = () => done(true); $("mNo").onclick = () => done(false);
   });
+}
+const confirmBox = (title, body, yes = "OK", danger = false) => dialog(title, body, yes, danger);
+const PASSWORD = { key: "password", label: "Profile password", password: true };
+const NEW_PASSWORD = [{ key: "next", label: "New password", password: true }, { key: "again", label: "Repeat it", password: true }];
+const MIN_PASSWORD = 4;
+function badNewPassword(v) {
+  if (v.next !== v.again) return "The passwords don't match";
+  return v.next && v.next.length < MIN_PASSWORD ? `Use at least ${MIN_PASSWORD} characters` : "";
 }
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const gib = b => b == null ? "?" : b < 2 ** 20 ? `${(b / 1024).toFixed(0)} KiB` : b < 2 ** 30 ? `${(b / 2 ** 20).toFixed(1)} MiB` : `${(b / 2 ** 30).toFixed(2)} GiB`;
@@ -358,7 +378,7 @@ async function loadChoices(keep) {
   S.choices = c;
   const d = S.init.defaults, pv = keep ? $("profile").value : d.profile, iv = keep ? $("image").value : d.image;
   fillSelect($("profile"), [["", "None · throwaway"], ...c.profiles.filter(p => p.ok).map(p =>
-    [p.name, `${p.name} · ${p.region}`])], pv);
+    [p.name, `${p.locked ? "🔒 " : ""}${p.name} · ${p.region}`])], pv);
   const img = c.image;
   fillSelect($("image"), [["auto", img ? `cdesk image · built ${img.created.slice(0, 10)}${img.stale.length ? " (stale)" : ""}` :
     "cdesk image (none built yet → plain)"], ["none", "Plain Ubuntu · installs at boot"]], iv);
@@ -453,13 +473,14 @@ $("launch").onclick = async () => {
   const c = cfg(), s = curSpec(); if (!s) return;
   const gpu = c.gpu === "none" ? "no GPU" : c.gpu.toUpperCase();
   const warn = $("warn").classList.contains("hidden") ? "" : "\n\nWarnings:\n" + $("warn").innerText;
-  const ok = await confirmBox("Launch desktop?",
+  const locked = (S.choices?.profiles || []).some(p => p.name === c.profile && p.locked);
+  const ok = await dialog("Launch desktop?",
     `${s.machine} (${s.vcpu} vCPU / ${+s.ram_gb.toFixed(1)} GB, ${gpu})\n${c.region}, ${c.spot ? "Spot" : "on-demand"}, disk ${c.disk_gb} GB\n` +
     `Image: ${$("image").selectedOptions[0].text}\n` +
     `Storage: ${c.profile ? `profile ${c.profile} (home restored at boot, synced every 10 min and at teardown)` : "none: everything is gone at teardown"}\n\n` +
     `≈ ${money(s.rates.fixed_hr, 3)}/h + data out ${money(s.rates.egress_gib)}/GiB\n` +
-    `Auto-deletes after ${c.hours} h. Stream reachable only from ${c.ip}.` + warn, "Launch");
-  if (ok) fire("launch", "/api/launch", c);
+    `Auto-deletes after ${c.hours} h. Stream reachable only from ${c.ip}.` + warn, "Launch", false, locked ? [PASSWORD] : []);
+  if (ok) fire("launch", "/api/launch", { ...c, password: ok.password });
 };
 
 /* ---------- session ---------- */
@@ -518,10 +539,14 @@ const BTN_JOBS = { launch: "Launching VM", connect: "Connecting Moonlight", down
   serial: "Reading VM log", costnow: "Updating cost", pCreate: "Creating profile", iBuild: "Building image" };
 const COOLDOWN_MS = 3000;
 S.cool = {}; S.jobs = [];
+/* Jobs that change profiles or images: the lists reload when one ends, even if it ran between two polls. */
+const STORE_JOBS = ["Creating profile", "Deleting profile", "Updating profile password", "Building image", "Deleting image"];
+S.storeJobs = new Set();
 function fire(id, path, body = {}) {
   S.cool[id] = Date.now() + COOLDOWN_MS;
   applyButtons();
-  return api(path, body).catch(e => { toast(e.message); S.cool[id] = 0; applyButtons(); });
+  return api(path, body).then(r => { if (STORE_JOBS.includes(r.label)) S.storeJobs.add(r.label); })
+    .catch(e => { toast(e.message); S.cool[id] = 0; applyButtons(); });
 }
 function applyButtons() {
   // Recompute every button from scratch: allowed right now AND not busy (never left stuck).
@@ -533,7 +558,8 @@ function applyButtons() {
     allowip: !!s, serial: !!s, costnow: !!s, pCreate: !!S.init, iBuild: !!S.init,
   };
   document.querySelectorAll("[data-job]").forEach(b => { b.disabled = S.jobs.length > 0 && S.jobs.some(j =>
-    ["Creating profile", "Deleting profile", "Downloading profile", "Building image", "Deleting image", "Launching VM", "Tearing down"].includes(j)); });
+    ["Creating profile", "Deleting profile", "Downloading profile", "Updating profile password",
+     "Building image", "Deleting image", "Launching VM", "Tearing down"].includes(j)); });
   for (const [id, label] of Object.entries(BTN_JOBS)) {
     const b = $(id); if (!b) continue;
     const busy = S.jobs.includes(label) || (S.cool[id] || 0) > now;
@@ -567,6 +593,7 @@ async function offerForce(msg) {
 /* ---------- polling ---------- */
 async function poll() {
   try {
+    const started = [...S.storeJobs];
     const r = await api(`/api/state?since=${S.seq}`);
     const busy = r.jobs.length;
     $("busydot").className = "dot " + (busy ? "busy" : r.session ? (r.session.setup === "ready" ? "good" : "warn") : "");
@@ -585,8 +612,8 @@ async function poll() {
       for (const l of r.logs) if (/^ERROR: /.test(l.msg)) toast(l.msg.slice(7, 120));
       S.seq = r.seq;
     }
-    const STORE_JOBS = ["Creating profile", "Deleting profile", "Building image", "Deleting image"];
-    if ((S.jobs || []).some(j => STORE_JOBS.includes(j) && !r.jobs.includes(j))) { loadStorage(); loadChoices(true); }
+    const ended = [...started, ...S.jobs.filter(j => STORE_JOBS.includes(j))].filter(j => !r.jobs.includes(j));
+    if (ended.length) { ended.forEach(j => S.storeJobs.delete(j)); loadStorage(); loadChoices(true); }
     if (r.sync_failed && !r.jobs.includes("Tearing down") && S.forceAsked !== r.sync_failed) {
       S.forceAsked = r.sync_failed; offerForce(r.sync_failed);
     }
@@ -602,14 +629,16 @@ async function loadStorage() {
   let v;
   try { v = await api("/api/storage"); } catch (e) { $("profs").innerHTML = `<tr><td colspan="7" class="hint">${esc(e.message)}</td></tr>`; return; }
   S.storage = v;
-  $("profs").innerHTML = v.profiles.map(p => `<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.region)}</td>
+  $("profs").innerHTML = v.profiles.map(p => `<tr><td><b>${esc(p.name)}</b>${p.locked ? ' <span title="Password protected">🔒</span>' : ""}</td><td>${esc(p.region)}</td>
     <td class="n">${gib(p.home_bytes)}</td><td class="n">${gib(p.cloud_bytes)}</td><td class="n">${money(p.month_usd, 3)}</td>
     <td>${p.in_use ? '<span class="badge run">in use</span>' : p.ok ? '<span class="badge">ready</span>' : '<span class="badge" style="color:var(--bad)">broken: delete it</span>'}</td>
     <td style="text-align:right;white-space:nowrap">
+      <button class="btn" data-job data-lock="${esc(p.name)}" title="Set, change or remove the password">🔑 Password</button>
       <button class="btn" data-job data-pull="${esc(p.name)}" title="Copy to this PC (costs egress)">⬇ Download</button>
       <button class="btn danger" data-job data-del="${esc(p.name)}" ${p.in_use ? "disabled" : ""}>🗑 Delete</button></td></tr>`).join("") ||
     `<tr><td colspan="7" class="hint" style="text-align:center;padding:20px">No profiles yet. Launches are throwaway until you create one.</td></tr>`;
   $("profs").querySelectorAll("[data-del]").forEach(b => b.onclick = () => deleteProfile(b.dataset.del));
+  $("profs").querySelectorAll("[data-lock]").forEach(b => b.onclick = () => lockProfile(b.dataset.lock));
   $("profs").querySelectorAll("[data-pull]").forEach(b => b.onclick = () => pullProfile(b.dataset.pull));
   $("imgs").innerHTML = v.images.map(i => `<div class="imgrow"><div class="grow"><div class="nm">${esc(i.name)}</div>
       <div class="hint">${esc(i.status)} · built ${esc(i.created)} (${i.age_days} days) · ${esc(i.location)} · ${i.archive_gib} GiB stored ≈ ${money(i.month_usd, 2)}/month</div>
@@ -625,25 +654,41 @@ async function loadStorage() {
 $("pCreate").onclick = async () => {
   const name = $("pName").value.trim().toLowerCase(), region = $("pRegion").value;
   if (!/^[a-z]([a-z0-9-]{0,18}[a-z0-9])?$/.test(name)) { toast("Name: lowercase letters, digits or -, start with a letter"); return; }
-  const ok = await confirmBox("Create storage profile?", `${name} in ${region}\n\n• gs://cdesk-${name}-home-… (synced to your home folder)\n` +
+  const ok = await dialog("Create storage profile?", `${name} in ${region}\n\n• gs://cdesk-${name}-home-… (synced to your home folder)\n` +
     `• gs://cdesk-${name}-cloud-… (~/Cloud and ~/Downloads)\n• a service account that can only use these two buckets\n\n` +
-    "Empty buckets cost nothing; you pay per GB stored (see the $/month column). No backups: deleted files are gone.", "Create");
-  if (ok) { fire("pCreate", "/api/profile-create", { name, region }); $("pName").value = ""; }
+    "Empty buckets cost nothing; you pay per GB stored (see the $/month column). No backups: deleted files are gone.\n\n" +
+    "Password: optional, leave empty for none.", "Create", false, NEW_PASSWORD);
+  if (!ok) return;
+  const bad = badNewPassword(ok); if (bad) { toast(bad + ": nothing created"); return; }
+  fire("pCreate", "/api/profile-create", { name, region, password: ok.next }); $("pName").value = "";
 };
+const profileOf = name => S.storage.profiles.find(x => x.name === name);
+async function lockProfile(name) {
+  const p = profileOf(name), current = { key: "current", label: "Current password", password: true };
+  const v = await dialog(p.locked ? "Change or remove the password?" : "Lock this profile?",
+    `${name}: launching, downloading and deleting it from cloud-desk on this PC will need the password. The files themselves are not ` +
+    "encrypted, and a forgotten password can't be recovered." + (p.locked ? "\n\nLeave the new password empty to remove the lock." : ""),
+    "Save", false, p.locked ? [current, ...NEW_PASSWORD] : NEW_PASSWORD);
+  if (!v) return;
+  const bad = badNewPassword(v) || (!v.next && !p.locked ? "Enter a password" : "");
+  if (bad) { toast(bad + ": nothing changed"); return; }
+  fire("_plock", "/api/profile-lock", { name, new: v.next, password: v.current });
+}
 async function deleteProfile(name) {
-  const p = S.storage.profiles.find(x => x.name === name);
-  const typed = await confirmBox("Delete profile for good?", `This deletes BOTH buckets of ${name} (${p.region}) with every file in them ` +
-    `(home ${gib(p.home_bytes)}, cloud ${gib(p.cloud_bytes)}) and its service account. There are no backups.\n\nType the profile name to confirm:`,
-    "Delete everything", true, name);
-  if (typed === null || typed === false) return;
-  if (typed !== name) { toast("Name didn't match: nothing deleted"); return; }
-  fire("_pdel", "/api/profile-delete", { name, confirm: typed });
+  const p = profileOf(name);
+  const v = await dialog("Delete profile for good?", `This deletes BOTH buckets of ${name} (${p.region}) with every file in them ` +
+    `(home ${gib(p.home_bytes)}, cloud ${gib(p.cloud_bytes)}) and its service account. There are no backups.`,
+    "Delete everything", true, [{ key: "typed", label: `Type the profile name to confirm: ${name}` }, ...(p.locked ? [PASSWORD] : [])]);
+  if (!v) return;
+  if (v.typed !== name) { toast("Name didn't match: nothing deleted"); return; }
+  fire("_pdel", "/api/profile-delete", { name, confirm: v.typed, password: v.password });
 }
 async function pullProfile(name) {
-  const p = S.storage.profiles.find(x => x.name === name), bytes = (p.home_bytes || 0) + (p.cloud_bytes || 0);
-  const ok = await confirmBox("Download profile to this PC?", `${name}: home ${gib(p.home_bytes)} + cloud ${gib(p.cloud_bytes)}\n` +
-    `→ Downloads\\cdesk-${name}\n\nInternet egress ≈ ${money(bytes / 2 ** 30 * p.egress_gib, 2)} (${money(p.egress_gib)}/GiB).`, "Download");
-  if (ok) fire("_ppull", "/api/profile-pull", { name, part: "both" });
+  const p = profileOf(name), bytes = (p.home_bytes || 0) + (p.cloud_bytes || 0);
+  const ok = await dialog("Download profile to this PC?", `${name}: home ${gib(p.home_bytes)} + cloud ${gib(p.cloud_bytes)}\n` +
+    `→ Downloads\\cdesk-${name}\n\nInternet egress ≈ ${money(bytes / 2 ** 30 * p.egress_gib, 2)} (${money(p.egress_gib)}/GiB).`,
+    "Download", false, p.locked ? [PASSWORD] : []);
+  if (ok) fire("_ppull", "/api/profile-pull", { name, part: "both", password: ok.password });
 }
 $("iBuild").onclick = async () => {
   const region = $("iRegion").value;

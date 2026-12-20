@@ -2,21 +2,44 @@
 
 from __future__ import annotations
 
+import getpass
 import json
 import sys
 
-from .. import config, state, util
+from .. import config, locks, state, util
+
+PASSWORD_ENV = "CDESK_PROFILE_PASSWORD"
 
 
 def ask(prompt: str, default: str = "") -> str:
     try:
-        return input(prompt).strip().lstrip("﻿") or default
+        return input(prompt).strip().lstrip("\ufeff") or default
     except EOFError:
         return default
 
 
 def confirm(prompt: str, yes: bool = False) -> bool:
     return yes or ask(f"{prompt} [y/N] ").lower() in ("y", "yes")
+
+
+def new_password(name: str) -> str:
+    """Ask twice for a profile's new password, without echoing it."""
+    first = locks.check_new(getpass.getpass(f"New password for profile {name!r}: "))
+    if getpass.getpass("Again: ") != first:
+        util.die("the passwords don't match")
+    return first
+
+
+def profile_password(project: str, name: str, interactive: bool = True) -> str | None:
+    """A locked profile's password, from the environment or a hidden prompt; None when there is no lock."""
+    if not locks.is_locked(project, name):
+        return None
+    given = config.env(PASSWORD_ENV)
+    if given:
+        return given
+    if not interactive:
+        raise locks.Locked(f"profile {name!r} is locked: set {PASSWORD_ENV}, or run without -y/--json to be asked")
+    return getpass.getpass(f"Password for profile {name!r}: ")
 
 
 def pick(title: str, options: list[str], default: int = 1) -> int:

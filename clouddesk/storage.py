@@ -15,9 +15,10 @@ from __future__ import annotations
 import re
 import secrets
 import time
+import urllib.parse
 from pathlib import Path
 
-from . import compute, config, gcp, pricing, state, util
+from . import compute, config, gcp, locks, pricing, state, util
 
 KIND = "profile"
 NAME_RE = re.compile(r"^[a-z]([a-z0-9-]{0,18}[a-z0-9])?$")
@@ -99,12 +100,21 @@ def in_use(name: str) -> bool:
     return bool(st and (st.get("profile") or {}).get("name") == name and compute.describe_vm(st))
 
 
-def bucket_bytes(bucket: str | None, project: str) -> int | None:
+def bucket_bytes(bucket: str | None) -> int | None:
+    """Total size of a bucket's files. Lists sizes only: `gcloud storage du` takes minutes on a big home."""
     if not bucket:
         return None
-    out = gcp.gcloud("storage", "du", "--summarize", f"gs://{bucket}", project=project, fmt_json=False, check=False)
-    m = re.match(r"\s*(\d+)", out or "")
-    return int(m.group(1)) if m else None
+    total, page = 0, None
+    url = f"https://storage.googleapis.com/storage/v1/b/{bucket}/o?maxResults=1000&fields=items(size),nextPageToken"
+    try:
+        while True:
+            data = gcp.api_get(url + (f"&pageToken={urllib.parse.quote(page, safe='')}" if page else ""))
+            total += sum(int(i["size"]) for i in data.get("items", []))
+            page = data.get("nextPageToken")
+            if not page:
+                return total
+    except OSError:
+        return None
 
 
 def egress_price(region: str) -> float:
@@ -116,6 +126,7 @@ def describe_all(project: str, sizes: bool = True) -> list[dict]:
     """Profiles with sizes, monthly cost and whether the desktop is using them."""
     st = state.load()
     live = bool(st and st.get("profile") and compute.describe_vm(st))
+    locked = locks.locked_names(project)
     out = []
     for p in profiles(project):
         price = pricing.gcs_price(p["region"]) or 0.0
@@ -124,10 +135,11 @@ def describe_all(project: str, sizes: bool = True) -> list[dict]:
             price_gib_mo=price,
             egress_gib=egress_price(p["region"]),
             in_use=live and st["profile"]["name"] == p["name"],
+            locked=p["name"] in locked,
         )
         if sizes:
-            p["home_bytes"] = bucket_bytes(p["home"], project)
-            p["cloud_bytes"] = bucket_bytes(p["cloud"], project)
+            p["home_bytes"] = bucket_bytes(p["home"])
+            p["cloud_bytes"] = bucket_bytes(p["cloud"])
             p["month_usd"] = ((p["home_bytes"] or 0) + (p["cloud_bytes"] or 0)) / 2**30 * price
         out.append(p)
     return out
@@ -193,13 +205,16 @@ def _create_bucket(project: str, bucket: str, region: str, name: str, part: str,
         )
 
 
-def create(project: str, name: str, region: str) -> dict:
+def create(project: str, name: str, region: str, password: str | None = None) -> dict:
     """Create both buckets and the service account; on failure, remove whatever was made."""
     name = check_name(name)
+    if password:
+        locks.check_new(password)
     if region not in compute.regions(project):
         util.die(f"unknown region {region!r}")
     if any(p["name"] == name for p in profiles(project)):
         util.die(f"a profile named {name!r} already exists")
+    locks.forget(project, name)  # left by an earlier profile of this name deleted elsewhere
     buckets = bucket_names(name, secrets.token_hex(3))
     email = sa_email(project, name)
     made: list[tuple[str, str]] = []
@@ -224,6 +239,8 @@ def create(project: str, name: str, region: str) -> dict:
         util.log("profile creation failed; removing what was created ...")
         _undo(project, made)
         raise
+    if password:
+        locks.set_password(project, name, password)
     util.log(
         f"storage profile {name!r} ready in {region}: gs://{buckets['home']} (home), "
         f"gs://{buckets['cloud']} (cloud). Empty buckets cost nothing."
@@ -243,9 +260,10 @@ def _undo(project: str, made: list[tuple[str, str]]) -> None:
 
 
 # ------------------------------------------------------------------------- delete, pull
-def delete(project: str, name: str) -> None:
+def delete(project: str, name: str, password: str | None = None) -> None:
     """Delete both buckets with every file in them and the service account, then verify."""
     p = get(project, name)
+    locks.require(project, p["name"], password)
     if in_use(p["name"]):
         util.die(f"profile {p['name']!r} is in use by the running desktop VM; tear it down first")
     for b in (p["home"], p["cloud"]):
@@ -262,6 +280,7 @@ def delete(project: str, name: str) -> None:
     ]
     if left:
         util.die("still present: " + ", ".join(f"gs://{b}" for b in left))
+    locks.forget(project, p["name"])
     util.log(f"verified: profile {p['name']!r} is gone (both buckets and its service account).")
 
 
@@ -269,9 +288,10 @@ def default_pull_dir(name: str) -> Path:
     return Path.home() / "Downloads" / f"cdesk-{name}"
 
 
-def pull(project: str, name: str, part: str = "both", to: str | None = None) -> Path:
+def pull(project: str, name: str, part: str = "both", to: str | None = None, password: str | None = None) -> Path:
     """Copy a profile's buckets to this PC (internet egress is billed)."""
     p = get(project, name)
+    locks.require(project, p["name"], password)
     dest = Path(to) if to else default_pull_dir(p["name"])
     for prt in PARTS if part == "both" else (part,):
         if p[prt]:
@@ -283,8 +303,14 @@ def pull(project: str, name: str, part: str = "both", to: str | None = None) -> 
     return dest
 
 
-def for_launch(project: str, name: str, region: str) -> dict:
-    """The profile as a launch needs it. The VM must be in the profile's region (no cross-region traffic)."""
+def for_launch(project: str, name: str, region: str, password: str | None = None) -> dict:
+    """The profile as a launch needs it, once its lock (if any) is passed."""
+    locks.require(project, check_name(name), password)
+    return resolve(project, name, region)
+
+
+def resolve(project: str, name: str, region: str) -> dict:
+    """The profile's buckets and account. The VM must be in its region (no cross-region traffic)."""
     p = get(project, name)
     if not p["ok"]:
         util.die(f"profile {p['name']!r} is incomplete (an interrupted create/delete); delete it and recreate")
