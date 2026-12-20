@@ -1,0 +1,296 @@
+# cloud-desk
+
+Throwaway Ubuntu desktops and experiment VMs on Google Cloud, streamed to your PC with
+[Moonlight](https://moonlight-stream.org), with live cost tracking and a clean teardown.
+
+- **Desktop in about a minute**: KDE Plasma, Firefox, VS Code, Steam, Wine and everyday tools, pre-baked into
+  your own Compute Engine image. CPU, NVIDIA T4 or L4; spot or on-demand.
+- **Optional persistent storage**: a *storage profile* keeps your home folder (settings, saves, apps you
+  unzipped) and a cloud folder for big files. Without one, every desktop is a throwaway.
+- **Live costs**: list prices from Google's billing catalog, uptime, and measured egress, plus a history of
+  every session.
+- **Experiments**: run a script on a throwaway VM from a small TOML file; outputs come back, the VM goes away.
+- **Only touches what it created**: everything is named `cdesk-*`, labelled `managed-by=cloud-desk` and lives
+  on its own VPC; `cdesk down` deletes it all and verifies nothing is left billing.
+
+| Desktop | Storage |
+|---|---|
+| ![Desktop tab](docs/screenshots/desktop.jpg) | ![Storage tab](docs/screenshots/storage.jpg) |
+
+![History tab](docs/screenshots/history.png)
+
+*Screenshots show sample data.*
+
+## Contents
+
+- [Setup](#setup)
+- [The app (GUI)](#the-app-gui)
+- [The command line](#the-command-line)
+- [Storage profiles](#storage-profiles)
+- [The desktop image](#the-desktop-image)
+- [Experiments](#experiments)
+- [Costs](#costs)
+- [Safety](#safety)
+- [Project layout](#project-layout)
+- [Development](#development)
+
+## Setup
+
+cloud-desk runs on your PC (developed and tested on Windows 11) and drives Google Cloud through the `gcloud` CLI.
+
+### 1. Install the tools
+
+| Tool | Why | Get it |
+|---|---|---|
+| Python 3.11+ | runs cloud-desk | [python.org](https://www.python.org/downloads/) |
+| Google Cloud CLI (`gcloud`) | creates and deletes everything | [cloud.google.com/sdk](https://cloud.google.com/sdk/docs/install) |
+| Moonlight | streams the desktop | [moonlight-stream.org](https://moonlight-stream.org) |
+| OpenSSH client | experiments only (built into Windows 10/11) | Windows: *Optional features → OpenSSH Client* |
+
+### 2. Prepare a Google Cloud project
+
+```powershell
+gcloud auth login
+gcloud projects create my-cloud-desk          # or use an existing project
+```
+
+Link a billing account to the project in the [Cloud Console](https://console.cloud.google.com/billing), then
+enable the APIs cloud-desk uses:
+
+```powershell
+gcloud services enable compute.googleapis.com monitoring.googleapis.com cloudbilling.googleapis.com --project my-cloud-desk
+```
+
+- **IAM API**: switched on automatically when you create your first storage profile.
+- **IAP**: the desktop's Sunshine web UI and the experiment SSH go through Google's IAP TCP forwarding.
+  Your account needs `roles/iap.tunnelResourceAccessor` (project owners have it).
+- **GPU quota**: new projects can't create GPUs. In *IAM & Admin → Quotas*, request
+  `GPUS_ALL_REGIONS` ≥ 1, plus `NVIDIA_T4_GPUS` / `NVIDIA_L4_GPUS` (or the `PREEMPTIBLE_` variants for spot)
+  in your region. cloud-desk shows a warning before launch when quota is missing.
+
+### 3. Install cloud-desk
+
+```powershell
+git clone https://github.com/Manoj250/cloud-desk.git
+cd cloud-desk
+python -m venv .venv
+.venv\Scripts\activate
+pip install -e .[gui]          # or: pip install -r requirements.txt
+copy .env.example .env         # then set CDESK_PROJECT
+```
+
+### 4. Configure `.env`
+
+| Variable | Meaning |
+|---|---|
+| `CDESK_PROJECT` | your Google Cloud project ID (**required**) |
+| `CDESK_REGION` | default region for launches, profiles and image builds (default `asia-south1`) |
+| `CDESK_EGRESS_DEST` | where your PC is, for pricing internet egress (e.g. `India`, `Americas`, `Western Europe`) |
+| `CDESK_MY_IP` | optional: the IPv4 allowed to stream (detected when empty) |
+| `CDESK_STATE_DIR` | optional: local state folder (default `./.state`) |
+
+Local state (session, history, the fixed Sunshine identity and its key) stays in `.state/`, which is git-ignored.
+
+### 5. Optional: build the desktop image once
+
+```powershell
+cdesk image build
+```
+
+About 25 minutes on a spot T4 (≈ $0.10). Without an image every launch installs everything at boot (5–8 min).
+
+## The app (GUI)
+
+```powershell
+cdesk gui
+```
+
+- **Desktop**: pick a storage profile (or *None · throwaway*), image, region, GPU, machine, spot, hours, resolution
+  and bitrate; the estimate updates live. **Launch**, then **Connect** opens Moonlight. The first time, Moonlight
+  shows a PIN: type it into the PIN box and click **Pair**; every later VM reuses that pairing. **Tear down** runs
+  the final home sync (with a profile) and deletes everything.
+- **Storage**: create, download and delete storage profiles; build or delete the desktop image.
+- **History**: every session with its time, traffic and estimated cost.
+
+The app is a local page served on `127.0.0.1` with a per-launch token, shown in a native window
+(pywebview) or your browser.
+
+## The command line
+
+```text
+cdesk prices              cheapest regions for a machine (creates nothing)
+cdesk up                  pick region and machine, create the desktop, then tick costs
+cdesk status | watch      the running desktop and its cost
+cdesk connect | pin PIN   open the desktop in Moonlight / pair with the PIN it shows
+cdesk allow-ip            point the stream firewall at your current IP
+cdesk logs                the VM's setup log
+cdesk history             past sessions with estimated costs
+cdesk down                final sync, then delete everything cloud-desk created, and verify
+cdesk storage ls | create | rm | pull
+cdesk image ls | build | rm
+cdesk exp init | run | ls | attach | logs | stop | prune
+cdesk gui
+```
+
+`cdesk` is installed by `pip install -e .`; `python -m clouddesk` works too. Every command has `-h`.
+
+Cheapest regions for a machine:
+
+```text
+> cdesk prices --machine e2-standard-4
+e2-standard-4 (4 vCPU/16 GB) Spot:
+  us-west4 (Las Vegas)               $0.0278/hr
+  northamerica-northeast2 (Toronto)  $0.0407/hr
+  asia-southeast2 (Jakarta)          $0.0486/hr
+  ...
+```
+
+A spot desktop from the image, with a storage profile:
+
+```text
+> cdesk up --profile main --machine e2-standard-4 --spot --hours 3 --res 1920x1080 -y
+image: cdesk-desktop-20261219-2003
+e2-standard-4 in asia-south1, SPOT: $0.1040/hr + egress $0.120/GiB (~$0.42/hr at 8 Mbps); auto-deletes after 3h
+creating cdesk-vm (e2-standard-4, spot) in asia-south1-a ...
+VM created; billing has started. Public IP: 198.51.100.24
+storage profile 'main': home restores from gs://cdesk-main-home-3d985e, ~/Cloud is gs://cdesk-main-cloud-3d985e
+  setup: restoring home from gs://cdesk-main-home-3d985e
+  setup: configuring desktop
+  setup: ready
+READY (198.51.100.24). Click Connect: it pairs Moonlight the first time and opens the desktop.
+[21:03] up 0h21m | VM $0.037 | out 0.61 GiB = $0.073 | in 0.08 GiB (free) | TOTAL ~$0.110 | auto-delete in 2h38m
+
+> cdesk connect
+> cdesk down -y
+final sync: closing the desktop and uploading your home folder ...
+final sync done: your home folder is saved in the profile.
+deleting VM cdesk-vm (its boot disk goes with it) ...
+verified: nothing created by cloud-desk remains. Nothing of ours is billing.
+```
+
+`cdesk up` without flags asks for the region and machine with a menu.
+
+## Storage profiles
+
+A profile is a name, a region and two Cloud Storage buckets, plus a service account that may only use them:
+
+| | `home` bucket | `cloud` bucket |
+|---|---|---|
+| On the desktop | your home folder `~` | `~/Cloud`, and `~/Downloads` points into it |
+| How | copied back at boot, synced every 10 min and at teardown | mounted with gcsfuse; files are fetched when opened |
+| For | settings, saves, Wine/Steam data, apps you unzip and run | big files you keep but rarely open |
+
+```powershell
+cdesk storage create main --region asia-south1
+cdesk up --profile main
+cdesk storage ls
+cdesk storage pull main --part cloud     # copy to this PC (internet egress is billed)
+cdesk storage rm main                    # type the name to confirm; deletes every file
+```
+
+- **No backups**: object versioning and soft delete are off; a deleted file is gone after the next sync.
+  The only guard: nothing is uploaded until the boot restore has succeeded, so a failed restore can't wipe the bucket.
+- **Teardown waits for the final sync.** If it fails, the VM is kept; retry, or force with `cdesk down --skip-sync`.
+- **Spot reclaim**: Google gives ~30 s; a shutdown script uploads what changed since the last sync.
+- **Not synced**: `~/NoSync`, caches, Trash, and Steam's game files (`steamapps/common`), which are
+  re-downloaded each session. Proton saves in `steamapps/compatdata` are synced.
+- **Extra packages**: list apt package names in `~/.cdesk/packages.txt`; they're installed at every boot.
+- **Keep the synced home small** (the GUI warns past 10 GiB): it is copied back at every boot.
+  Put large files in `~/Cloud`.
+- A profile's VM must run in the profile's region (same-region traffic to the buckets is free).
+
+## The desktop image
+
+`cdesk image build` installs everything once on a spot `n1-standard-4` + T4 (so the NVIDIA driver is installed
+and checked on a real GPU), saves the disk as `cdesk-desktop-<date>`, deletes the builder, and deletes the
+previous image. Launches use the newest image automatically (`--image none` for plain Ubuntu).
+
+Inside: Ubuntu 24.04, KDE Plasma 5.27 (X11), Firefox, Sunshine, the NVIDIA driver with NVENC and 32-bit GL
+libraries, Wine 9 + winetricks, VS Code, Steam, Okular, Gwenview, VLC, Kate, Ark, 7-Zip/unar, Spectacle,
+Filelight, htop, git, rclone and gcsfuse. Nothing personal is in it: the Sunshine identity, passwords and
+profile credentials are applied per launch. Installing Steam accepts Valve's license; you sign in on the desktop.
+
+`cdesk image ls` flags an image as stale after 30 days, when `clouddesk/vm/provision.sh` changes, or when the
+pinned Sunshine version changes.
+
+## Experiments
+
+```powershell
+cdesk exp init my-exp                                   # writes my-exp/experiment.toml
+cdesk exp run examples/hello/experiment.toml --dry-run  # plan and price, creates nothing
+cdesk exp run examples/hello/experiment.toml
+```
+
+```text
+experiment  hello-exp
+machine     e2-standard-2: 2 vCPU, 8 GB, 20 GB disk, SPOT (retries 1)  in asia-south1 (Mumbai)
+price       $0.0541/hr  ->  at most $0.05 for the 1 h hard cap (+ small egress)
+deps        apt: jq | pip: numpy
+run         python train.py
+outputs     results/**, checkpoint.json  -> examples/hello/runs/{name}-{ts}  (synced every 1 min)
+```
+
+The VM uploads your files, installs dependencies, runs the command and streams its output; the outputs come back
+to `runs/`, and the VM is deleted. It deletes itself at `max_hours` whatever happens; if your PC goes away, it
+waits `linger_minutes` for you (`cdesk exp attach ID`) and then powers off. A reclaimed spot VM is recreated
+with the outputs synced so far, so checkpointing jobs resume. Output can also be streamed to a websocket or a
+local live page (`[stream]`).
+
+## Costs
+
+Prices are live list prices from Google's billing catalog (cached for a week). The running estimate is
+uptime × hourly rate + measured internet egress; traffic between the VM and its profile buckets is free and
+left out. Estimates were within ~4% of the real bill in testing; the bill itself, with credits and taxes, is
+in Cloud Billing.
+
+Typical figures in Mumbai (`asia-south1`), spot, 30 GB disk:
+
+| Desktop | VM per hour | Stream data |
+|---|---|---|
+| e2-standard-4 (CPU) | $0.104 | |
+| n1-standard-4 + T4 | $0.219 | $0.12/GiB to India; about 1–3 GiB/hour, up to ~3.5 GiB/hour at 8 Mbps |
+| g2-standard-4 + L4 | $0.399 | |
+
+Storage: $0.023/GiB-month for profile buckets, about $0.24/month for the image.
+
+## Safety
+
+- Only resources named `cdesk-*` and labelled `managed-by=cloud-desk` are ever deleted; a network named
+  `cdesk-net` that cloud-desk didn't create is refused.
+- The stream ports are open to your IP only; SSH and the Sunshine web UI are reachable only through IAP.
+- Every VM has a hard `--max-run-duration`, so a forgotten VM deletes itself.
+- Desktop VMs without a profile have no service account. A profile VM's account can use only that profile's
+  two buckets, and the desktop user is blocked from the metadata server.
+- The local GUI API listens on `127.0.0.1`, checks the Host header and requires a random per-launch token.
+
+## Project layout
+
+```text
+clouddesk/
+  cli/            command line: desktop, storage, image and exp commands
+  gui/            the app: backend (state, jobs), server (local API), web/index.html
+  exp/            experiments: jobspec, bundle, ssh, stream, records, runner
+  vm/             scripts sent to VMs: startup.sh, provision.sh, exp_runner.sh
+  config.py       settings (.env), paths, names, machine families and GPUs
+  gcp.py          gcloud wrapper, REST token, IAP tunnels
+  pricing.py      billing catalog prices and hourly rates
+  compute.py      regions, machine types, quotas, network, VM helpers
+  desktop.py      desktop launch, final sync, teardown
+  storage.py      storage profiles
+  image.py        the desktop image
+  moonlight.py    Sunshine identity, Moonlight pairing and streaming
+  costs.py        cost estimates and the history database
+  state.py        the running session and saved preferences
+examples/         experiment examples (hello, gpu)
+tests/            pytest suite (no cloud access needed)
+```
+
+## Development
+
+```powershell
+pip install -r requirements-dev.txt
+pytest
+ruff check . && ruff format --check .
+```
+
+The tests use a fake `gcloud`, so they never touch Google Cloud.

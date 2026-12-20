@@ -1,0 +1,29 @@
+# GPU hello world: install the NVIDIA driver, then have the GPU introduce itself.
+#   cdesk exp run examples/gpu/experiment.toml
+name = "gpu-hello"
+
+[vm]
+machine = "n1-standard-4"   # T4s attach to N1 machines
+gpu = "t4"
+spot = true
+region = "asia-south1"
+disk_gb = 20
+max_hours = 1               # hard cap
+linger_minutes = 15
+
+[files]
+upload = ["experiment.toml"]
+
+[run]
+cmd = """
+nvidia-smi
+echo "hello from $(nvidia-smi --query-gpu=name --format=csv,noheader)!"
+nvidia-smi --query-gpu=name,driver_version,memory.total,temperature.gpu,power.draw --format=csv | tee gpu.csv
+"""
+
+[output]
+files = ["gpu.csv"]
+dest = "runs/{name}-{ts}"
+
+[spot]
+retries = 1

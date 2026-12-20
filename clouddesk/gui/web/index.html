@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cloud-desk</title>
+<style>
+  :root {
+    --bg: #0b0f17; --panel: #121826; --panel2: #171f30; --line: #243049; --line2: #2e3b58;
+    --text: #e6ebf5; --muted: #8b97b0; --dim: #5d6a85;
+    --accent: #7c9cff; --accent2: #5b7cfa; --good: #3ecf8e; --warn: #f5b84a; --bad: #ff6b7a;
+    --radius: 14px; --mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, sans-serif; }
+  button, select, input { font: inherit; color: inherit; }
+  .app { display: grid; grid-template-rows: auto 1fr; height: 100%; }
+
+  /* header */
+  header { display: flex; align-items: center; gap: 14px; padding: 14px 22px;
+    border-bottom: 1px solid var(--line); background: linear-gradient(180deg, #0f1522, var(--bg)); }
+  .logo { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--accent), #b38cff); font-weight: 800; color: #0b0f17; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  header .proj { color: var(--muted); font-size: 12.5px; }
+  .tabs { display: flex; gap: 4px; margin-left: 18px; background: var(--panel); padding: 4px;
+    border-radius: 10px; border: 1px solid var(--line); }
+  .tab { padding: 6px 14px; border-radius: 7px; cursor: pointer; color: var(--muted); border: 0; background: none; }
+  .tab.on { background: var(--panel2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line2); }
+  .spacer { flex: 1; }
+  .pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px;
+    font-size: 12.5px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+  .dot.good { background: var(--good); box-shadow: 0 0 10px var(--good); }
+  .dot.warn { background: var(--warn); box-shadow: 0 0 10px var(--warn); }
+  .dot.busy { background: var(--accent); animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+
+  main { overflow: auto; padding: 20px 22px; }
+  .grid { display: grid; grid-template-columns: 400px 1fr; gap: 18px; align-items: start; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+  .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1.1px; color: var(--muted);
+    margin: 0 0 14px; font-weight: 600; }
+  .stack > * + * { margin-top: 14px; }
+
+  /* form */
+  label.f { display: block; }
+  label.f > span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  select, input[type=text], input[type=number] { width: 100%; padding: 9px 11px; border-radius: 10px;
+    background: var(--panel2); border: 1px solid var(--line); outline: none; appearance: none; }
+  select { background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+      linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 16px) 55%, calc(100% - 11px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
+  select:focus, input:focus { border-color: var(--accent2); box-shadow: 0 0 0 3px #5b7cfa33; }
+  option { background: var(--panel2); }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .seg { display: flex; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+  .seg button { flex: 1; border: 0; background: none; padding: 7px 6px; border-radius: 7px; cursor: pointer; color: var(--muted); }
+  .seg button.on { background: #24304a; color: var(--text); box-shadow: inset 0 0 0 1px var(--line2); }
+  .toggle { display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; }
+  .toggle input { display: none; }
+  .sw { width: 38px; height: 22px; border-radius: 999px; background: #2a3550; position: relative; transition: .2s; flex: none; }
+  .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%;
+    background: #cdd6ea; transition: .2s; }
+  .toggle input:checked + .sw { background: var(--accent2); }
+  .toggle input:checked + .sw::after { left: 19px; background: #fff; }
+  .hint { font-size: 12px; color: var(--dim); }
+
+  .est { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .est .l { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); padding: 2px 0; }
+  .est .l b { color: var(--text); font-weight: 500; font-family: var(--mono); font-size: 12.5px; }
+  .est .tot { border-top: 1px dashed var(--line2); margin-top: 6px; padding-top: 8px; }
+  .est .tot b { font-size: 15px; color: var(--accent); }
+  .warnbox { background: #3a2a12; border: 1px solid #6b4a17; color: #ffd591; padding: 10px 12px; border-radius: 10px; font-size: 12.5px; }
+
+  .btn { border: 1px solid var(--line2); background: var(--panel2); padding: 9px 14px; border-radius: 10px;
+    cursor: pointer; transition: .15s; white-space: nowrap; }
+  .btn:hover:not(:disabled) { border-color: var(--accent2); }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .btn.primary { background: linear-gradient(135deg, var(--accent2), #8a5cff); border: 0; color: #fff; font-weight: 600; }
+  .btn.primary:hover:not(:disabled) { filter: brightness(1.1); }
+  .btn.big { width: 100%; padding: 12px; font-size: 15px; }
+  .btn.danger { color: var(--bad); border-color: #5a2733; }
+  .btn.danger:hover:not(:disabled) { background: #3a1820; border-color: var(--bad); }
+  .btn.working { position: relative; color: transparent !important; }
+  .btn.working::after { content: ""; position: absolute; inset: 0; margin: auto; width: 14px; height: 14px;
+    border-radius: 50%; border: 2px solid #ffffff55; border-top-color: #fff; animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* session */
+  .empty { text-align: center; padding: 40px 10px; color: var(--muted); }
+  .empty .big { font-size: 40px; margin-bottom: 6px; }
+  .sesshead { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+  .money { font-size: 44px; font-weight: 700; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
+  .money small { font-size: 14px; color: var(--muted); font-weight: 500; letter-spacing: 0; margin-left: 6px; }
+  .sub { color: var(--muted); font-size: 12.5px; }
+  .ipbox { margin-left: auto; text-align: right; }
+  .ip { font-family: var(--mono); font-size: 22px; font-weight: 600; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .chip { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); color: var(--muted); }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 16px; }
+  .stat { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .stat .k { font-size: 11.5px; color: var(--dim); text-transform: uppercase; letter-spacing: .8px; }
+  .stat .v { font-size: 17px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .steps { display: flex; gap: 6px; margin-top: 16px; }
+  .step { flex: 1; text-align: center; font-size: 12px; color: var(--dim); }
+  .step .bar { height: 5px; border-radius: 3px; background: #243049; margin-bottom: 6px; overflow: hidden; }
+  .step.done .bar { background: var(--good); }
+  .step.now .bar { background: linear-gradient(90deg, var(--accent2), #8a5cff, var(--accent2)); background-size: 200%; animation: flow 1.2s linear infinite; }
+  .step.done, .step.now { color: var(--text); }
+  @keyframes flow { to { background-position: -200% 0; } }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; align-items: center; }
+  .actions .grow { flex: 1; }
+  .pin { width: 84px !important; text-align: center; letter-spacing: 3px; }
+
+  .log { font-family: var(--mono); font-size: 12px; background: #0a0e16; border: 1px solid var(--line);
+    border-radius: 12px; padding: 10px 12px; height: 250px; overflow: auto; white-space: pre-wrap; color: #b8c3da; }
+  .log .t { color: var(--dim); margin-right: 8px; }
+  .log .err { color: var(--bad); }
+
+  /* history */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--muted); font-weight: 600; font-size: 11.5px; text-transform: uppercase;
+    letter-spacing: .7px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  td { padding: 9px 10px; border-bottom: 1px solid #1c2538; font-variant-numeric: tabular-nums; }
+  td.n, th.n { text-align: right; }
+  tr:hover td { background: #141c2c; }
+  .badge { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line2); color: var(--muted); }
+  .badge.run { color: var(--good); border-color: #1f6a4b; }
+  .totals { display: flex; gap: 12px; margin-bottom: 16px; }
+
+  /* modal + toast */
+  .modal { position: fixed; inset: 0; background: #05080dcc; display: none; place-items: center; z-index: 10; backdrop-filter: blur(3px); }
+  .modal.on { display: grid; }
+  .dialog { width: min(520px, 92vw); background: var(--panel); border: 1px solid var(--line2); border-radius: 16px; padding: 22px; }
+  .dialog h3 { margin: 0 0 10px; font-size: 17px; }
+  .dialog .body { color: var(--muted); white-space: pre-wrap; font-size: 13.5px; }
+  .dialog .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%) translateY(20px); opacity: 0;
+    background: #1b2438; border: 1px solid var(--line2); padding: 9px 16px; border-radius: 10px; transition: .25s; z-index: 20; }
+  .toast.on { opacity: 1; transform: translateX(-50%); }
+  .hidden { display: none !important; }
+  .chip.good { color: var(--good); border-color: #1f6a4b; } .chip.bad { color: var(--bad); border-color: #5a2733; }
+  .chip.warn { color: var(--warn); border-color: #6b4a17; }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+  .imgrow { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+    display: flex; gap: 12px; align-items: center; }
+  .imgrow .grow { flex: 1; } .imgrow .nm { font-family: var(--mono); font-size: 13px; }
+  .stale { color: var(--warn); font-size: 12px; margin-top: 3px; }
+  .dialog input { margin-top: 12px; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-thumb { background: #243049; border-radius: 10px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="logo">☁</div>
+    <div>
+      <h1>cloud-desk</h1>
+      <div class="proj" id="proj">connecting…</div>
+    </div>
+    <div class="tabs">
+      <button class="tab on" data-tab="desk">Desktop</button>
+      <button class="tab" data-tab="storage">Storage</button>
+      <button class="tab" data-tab="history">History</button>
+    </div>
+    <div class="spacer"></div>
+    <div class="pill"><span class="dot" id="busydot"></span><span id="busy">Loading…</span></div>
+  </header>
+
+  <main>
+    <!-- DESKTOP TAB -->
+    <section id="tab-desk" class="grid">
+      <div class="card stack" id="cfg">
+        <h2>Configure</h2>
+        <label class="f"><span>Storage profile <span class="hint">· None = throwaway, nothing is kept. Manage in the Storage tab.</span></span>
+          <select id="profile"></select></label>
+        <div class="row2">
+          <label class="f"><span>Image</span><select id="image"></select></label>
+          <label class="f"><span>Disk (GB) <span class="hint">· room for games</span></span><input type="number" id="disk" min="20" max="2000"></label>
+        </div>
+        <label class="f"><span>Region</span><select id="region"></select></label>
+        <label class="f"><span>GPU</span><div class="seg" id="gpu"></div></label>
+        <label class="f"><span>Machine</span><select id="machine"></select></label>
+        <label class="toggle"><input type="checkbox" id="spot"><span class="sw"></span>
+          <span>Spot <span class="hint">· 40–60% cheaper, Google can reclaim it any time</span></span></label>
+        <label class="toggle"><input type="checkbox" id="wine"><span class="sw"></span>
+          <span>Wine <span class="hint">· run Windows apps; installs in the background after Ready</span></span></label>
+        <div class="row2">
+          <label class="f"><span>Auto-delete after (h)</span><input type="number" id="hours" min="1" max="24"></label>
+          <label class="f"><span>Resolution</span><select id="res"></select></label>
+        </div>
+        <label class="f"><span>Stream bitrate <span class="hint">· higher = sharper; cost is data out at a busy screen (a still desktop uses far less). Used by Connect, change it any time.</span></span>
+          <select id="mbps"></select></label>
+        <div class="row2">
+          <label class="f"><span>You are in</span><select id="dest"></select></label>
+          <label class="f"><span>Cost update (min)</span><input type="number" id="every" min="1" max="60"></label>
+        </div>
+        <label class="f"><span>Your public IP <span class="hint">· only this IP can reach the stream</span></span>
+          <input type="text" id="myip" spellcheck="false"></label>
+        <div class="est" id="est"></div>
+        <div class="warnbox hidden" id="warn"></div>
+        <button class="btn primary big" id="launch">🚀 Launch desktop</button>
+      </div>
+
+      <div class="stack">
+        <div class="card" id="sess">
+          <h2>Session</h2>
+          <div id="noSess" class="empty"><div class="big">🖥️</div>No VM running.<br>
+            <span class="hint">Pick a region and machine, then launch. Setup takes about 3 minutes.</span></div>
+          <div id="liveSess" class="hidden">
+            <div class="sesshead">
+              <div>
+                <div class="money" id="money">$0.000<small>so far</small></div>
+                <div class="sub" id="moneySub"></div>
+              </div>
+              <div class="ipbox">
+                <div class="sub">VM IP</div>
+                <div class="ip" id="ip">—</div>
+                <button class="btn" id="copyip" style="margin-top:6px">📋 Copy IP</button>
+              </div>
+            </div>
+            <div class="chips" id="chips"></div>
+            <div class="steps" id="steps"></div>
+            <div class="stats">
+              <div class="stat"><div class="k">Uptime</div><div class="v" id="sUp">—</div></div>
+              <div class="stat"><div class="k">Auto-delete in</div><div class="v" id="sLeft">—</div></div>
+              <div class="stat"><div class="k">Data out</div><div class="v" id="sOut">—</div></div>
+              <div class="stat"><div class="k">Data in (free)</div><div class="v" id="sIn">—</div></div>
+            </div>
+            <div class="actions">
+              <button class="btn primary" id="connect">▶ Connect</button>
+              <button class="btn" id="webui">Sunshine web UI</button>
+              <button class="btn" id="allowip">Update my IP</button>
+              <button class="btn" id="serial">VM log</button>
+              <button class="btn" id="costnow">Refresh cost</button>
+              <span class="grow"></span>
+              <input type="text" class="pin" id="pin" placeholder="PIN" maxlength="4">
+              <button class="btn" id="pairbtn" title="Manual fallback: the PIN Moonlight shows">Pair</button>
+              <button class="btn danger" id="down">🗑 Tear down</button>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Activity</h2>
+          <div class="log" id="log"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STORAGE TAB -->
+    <section id="tab-storage" class="hidden stack">
+      <div class="card stack">
+        <h2>Storage profiles <span class="hint" style="text-transform:none;letter-spacing:0">· each = a home bucket (synced to ~) + a cloud bucket (~/Cloud, ~/Downloads). No backups. Tear down never deletes them.</span></h2>
+        <table>
+          <thead><tr><th>Profile</th><th>Region</th><th class="n">Home</th><th class="n">Cloud</th><th class="n">$/month</th><th>State</th><th></th></tr></thead>
+          <tbody id="profs"><tr><td colspan="7" class="hint" style="text-align:center;padding:20px">Loading…</td></tr></tbody>
+        </table>
+        <div class="row3">
+          <label class="f"><span>New profile name <span class="hint">· lowercase, digits, -</span></span><input type="text" id="pName" maxlength="20" spellcheck="false" placeholder="main"></label>
+          <label class="f"><span>Region <span class="hint">· VMs using it launch here</span></span><select id="pRegion"></select></label>
+          <button class="btn primary" id="pCreate">＋ Create profile</button>
+        </div>
+      </div>
+      <div class="card stack">
+        <h2>Desktop image <span class="hint" style="text-transform:none;letter-spacing:0">· everything pre-installed (KDE, Firefox, Sunshine, NVIDIA, Wine, VS Code, Steam, tools): launches in ~1 min. Only the newest is kept.</span></h2>
+        <div id="imgs" class="stack"></div>
+        <div class="row3">
+          <div class="hint">Builds on a spot n1-standard-4 + T4 (~20–30 min) so the GPU driver is tested. Steam's license is accepted during the build.</div>
+          <label class="f"><span>Build in</span><select id="iRegion"></select></label>
+          <button class="btn primary" id="iBuild">🛠 Build image</button>
+        </div>
+      </div>
+      <div class="card"><h2>Activity</h2><div class="log" id="log2"></div></div>
+    </section>
+
+    <!-- HISTORY TAB -->
+    <section id="tab-history" class="hidden">
+      <div class="totals">
+        <div class="stat"><div class="k">Sessions</div><div class="v" id="hCount">—</div></div>
+        <div class="stat"><div class="k">Total time</div><div class="v" id="hTime">—</div></div>
+        <div class="stat"><div class="k">Estimated spend</div><div class="v" id="hSpend">—</div></div>
+      </div>
+      <div class="card">
+        <h2>Sessions <span class="hint" style="text-transform:none;letter-spacing:0">· list-price estimates; your real bill is in Cloud Billing</span></h2>
+        <table>
+          <thead><tr><th>#</th><th>Started</th><th>Region</th><th>Machine</th><th>Specs</th><th>GPU</th><th>Type</th>
+            <th class="n">Time</th><th class="n">Out GiB</th><th class="n">In GiB</th><th class="n">Est. $</th><th>Status</th></tr></thead>
+          <tbody id="hist"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="modal" id="modal"><div class="dialog">
+  <h3 id="mTitle"></h3><div class="body" id="mBody"></div>
+  <input type="text" id="mInput" class="hidden" spellcheck="false">
+  <div class="btns"><button class="btn" id="mNo">Cancel</button><button class="btn primary" id="mYes">OK</button></div>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const TOKEN = "__TOKEN__";
+const $ = id => document.getElementById(id);
+const S = { init: null, specs: [], seq: 0, session: null, cost: null, gpu: "none" };
+
+async function api(path, body) {
+  const opt = { headers: { "X-Token": TOKEN } };
+  if (body !== undefined) { opt.method = "POST"; opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+  const r = await fetch(path, opt);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+const money = (v, d = 3) => "$" + (v || 0).toFixed(d);
+const hm = mins => { mins = Math.max(0, Math.floor(mins)); return `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m`; };
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("on"), 2200); }
+function confirmBox(title, body, yes = "OK", danger = false, input = null) {
+  return new Promise(res => {
+    $("mTitle").textContent = title; $("mBody").textContent = body; $("mYes").textContent = yes;
+    $("mYes").className = "btn " + (danger ? "danger" : "primary");
+    $("mInput").classList.toggle("hidden", input === null); $("mInput").value = ""; $("mInput").placeholder = input || "";
+    $("modal").classList.add("on");
+    if (input !== null) setTimeout(() => $("mInput").focus(), 50);
+    const done = v => { $("modal").classList.remove("on"); $("mYes").onclick = $("mNo").onclick = null;
+      res(v && input !== null ? $("mInput").value.trim() : v); };
+    $("mYes").onclick = () => done(true); $("mNo").onclick = () => done(false);
+  });
+}
+const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const gib = b => b == null ? "?" : b < 2 ** 20 ? `${(b / 1024).toFixed(0)} KiB` : b < 2 ** 30 ? `${(b / 2 ** 20).toFixed(1)} MiB` : `${(b / 2 ** 30).toFixed(2)} GiB`;
+
+/* ---------- tabs ---------- */
+document.querySelectorAll(".tab").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tab").forEach(x => x.classList.toggle("on", x === b));
+  for (const t of ["desk", "storage", "history"]) $("tab-" + t).classList.toggle("hidden", b.dataset.tab !== t);
+  if (b.dataset.tab === "history") loadHistory();
+  if (b.dataset.tab === "storage") loadStorage();
+});
+
+/* ---------- configure ---------- */
+function fillSelect(el, items, val) {
+  el.innerHTML = items.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+  if (val !== undefined && items.some(([v]) => v === val)) el.value = val;
+}
+function cfg() {
+  return { region: $("region").value, gpu: S.gpu, machine: $("machine").value, spot: $("spot").checked,
+           hours: +$("hours").value || 4, res: $("res").value, dest: $("dest").value,
+           every: +$("every").value || 10, ip: $("myip").value, wine: $("wine").checked,
+           mbps: +$("mbps").value || S.init.stream_mbps,
+           profile: $("profile").value, image: $("image").value, disk_gb: +$("disk").value || S.init.default_disk_gb };
+}
+/* Profile / image pickers. A profile pins the region (its buckets live there). */
+async function loadChoices(keep) {
+  const c = await api("/api/choices").catch(() => null); if (!c) return;
+  S.choices = c;
+  const d = S.init.defaults, pv = keep ? $("profile").value : d.profile, iv = keep ? $("image").value : d.image;
+  fillSelect($("profile"), [["", "None · throwaway"], ...c.profiles.filter(p => p.ok).map(p =>
+    [p.name, `${p.name} · ${p.region}`])], pv);
+  const img = c.image;
+  fillSelect($("image"), [["auto", img ? `cdesk image · built ${img.created.slice(0, 10)}${img.stale.length ? " (stale)" : ""}` :
+    "cdesk image (none built yet → plain)"], ["none", "Plain Ubuntu · installs at boot"]], iv);
+  applyProfile();
+}
+function applyProfile() {
+  const p = (S.choices?.profiles || []).find(x => x.name === $("profile").value);
+  if (p && $("region").value !== p.region) { $("region").value = p.region; loadSpecs(); }
+  $("region").disabled = !!p;
+  const img = $("image").value === "auto" && S.choices?.image;
+  $("wine").disabled = !!img; if (img) $("wine").checked = true;
+}
+async function boot() {
+  for (;;) {
+    const i = await api("/api/init").catch(() => null);
+    if (i && i.ready) { S.init = i; break; }
+    await new Promise(r => setTimeout(r, 800));
+  }
+  const i = S.init, d = i.defaults;
+  $("proj").textContent = "project " + i.project;
+  fillSelect($("region"), i.regions.map(r => [r.name, r.label]), d.region);
+  fillSelect($("res"), i.resolutions.map(r => [r, r]), d.res);
+  fillSelect($("dest"), i.dests.map(x => [x, x]), d.dest);
+  $("hours").value = d.hours; $("every").value = d.every; $("myip").value = i.my_ip; $("disk").value = d.disk_gb;
+  fillSelect($("pRegion"), i.regions.map(r => [r.name, r.label]), d.region);
+  fillSelect($("iRegion"), i.regions.map(r => [r.name, r.label]), d.region);
+  $("profile").onchange = applyProfile; $("image").onchange = applyProfile;
+  let dt; $("disk").oninput = () => { clearTimeout(dt); dt = setTimeout(loadSpecs, 500); };
+  // Profiles and images take a few seconds to list (gcloud); fill placeholders and load them in the background.
+  fillSelect($("profile"), [["", "None · throwaway"]], "");
+  fillSelect($("image"), [["auto", "cdesk image (checking…)"], ["none", "Plain Ubuntu · installs at boot"]], d.image);
+  loadChoices(false);
+  $("wine").checked = d.wine !== false;
+  fillBitrates(d.mbps);
+  $("mbps").onchange = renderEstimate;
+  $("gpu").innerHTML = i.gpus.map(g => `<button data-k="${g.key}" class="${g.key === "none" ? "on" : ""}">${g.label}</button>`).join("");
+  $("gpu").querySelectorAll("button").forEach(b => b.onclick = () => {
+    S.gpu = b.dataset.k; $("gpu").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); loadSpecs();
+  });
+  ["region", "dest"].forEach(id => $(id).onchange = loadSpecs);
+  $("spot").onchange = loadSpecs;
+  $("machine").onchange = renderEstimate;
+  $("hours").oninput = renderEstimate;
+  loadSpecs();
+}
+async function loadSpecs() {
+  const c = cfg();
+  $("machine").innerHTML = `<option>Loading machine types…</option>`;
+  $("est").innerHTML = `<span class="hint">Loading prices…</span>`;
+  try {
+    const r = await api(`/api/specs?region=${c.region}&gpu=${c.gpu}&spot=${c.spot ? 1 : 0}&dest=${encodeURIComponent(c.dest)}&disk=${c.disk_gb}`);
+    S.specs = r.specs;
+    if (!r.specs.length) {
+      $("machine").innerHTML = ""; $("est").innerHTML = "";
+      showWarn([`${c.gpu.toUpperCase()} isn't offered in ${c.region}. Pick another region.`]); return;
+    }
+    fillSelect($("machine"), r.specs.map(s => [s.machine,
+      `${s.machine} · ${s.vcpu} vCPU / ${+s.ram_gb.toFixed(1)} GB${s.gpu_count ? ` / ${s.gpu_count}× GPU` : ""} · ${money(s.rates.fixed_hr)}/h`]),
+      r.default);
+    renderEstimate();
+  } catch (e) { $("est").innerHTML = `<span class="hint">${e.message}</span>`; }
+}
+function curSpec() { return S.specs.find(s => s.machine === $("machine").value); }
+const gibPerHr = mbps => mbps * 3600 / 8 / 1024;   // Mbit/s -> GiB/hr
+function fillBitrates(val) {
+  // Labels carry the data cost for the current region/location; keep the chosen value.
+  const keep = val ?? +$("mbps").value, s = curSpec(), rate = s ? s.rates.egress_gib : null;
+  const hint = m => m <= 5 ? "light" : m <= 8 ? "default" : m <= 15 ? "sharper" : m <= 20 ? "GPU, 1080p" : "GPU, max";
+  fillSelect($("mbps"), S.init.bitrates.map(m => [String(m),
+    `${m} Mbps · ${hint(m)}` + (rate ? ` · ≈${money(gibPerHr(m) * rate, 2)}/h data` : "")]), String(keep));
+}
+async function renderEstimate() {
+  const s = curSpec(); if (!s) return;
+  fillBitrates();
+  const r = s.rates, h = 3, mbps = +$("mbps").value || S.init.stream_mbps, egHr = gibPerHr(mbps) * r.egress_gib;
+  const line = (k, v) => `<div class="l"><span>${k}</span><b>${v}</b></div>`;
+  $("est").innerHTML =
+    line(`VM · ${s.vcpu} vCPU / ${+s.ram_gb.toFixed(1)} GB`, money(r.compute_hr, 4) + "/h") +
+    (r.gpu_hr ? line("GPU", money(r.gpu_hr, 4) + "/h") : "") +
+    line("Public IP", money(r.ip_hr, 4) + "/h") +
+    line(`Disk ${+$("disk").value || S.init.disk_gb} GB`, money(r.disk_hr, 4) + "/h") +
+    line(`Data out → ${r.egress_dest}`, `${money(r.egress_gib)}/GiB ≈ ${money(egHr, 2)}/h @ ${mbps} Mbps`) +
+    `<div class="l tot"><span>Running cost</span><b>${money(r.fixed_hr, 4)}/h + data</b></div>` +
+    `<div class="l"><span>${h} h session ≈</span><b>${money(h * r.fixed_hr, 2)} + up to ${money(h * egHr, 2)} data</b></div>`;
+  showWarn([]);
+  const c = cfg();
+  api(`/api/warnings?region=${c.region}&gpu=${c.gpu}&spot=${c.spot ? 1 : 0}&machine=${s.machine}`).then(showWarn).catch(() => {});
+}
+function showWarn(w) { $("warn").classList.toggle("hidden", !w.length); $("warn").innerHTML = w.map(x => "⚠ " + x).join("<br>"); }
+
+$("launch").onclick = async () => {
+  const c = cfg(), s = curSpec(); if (!s) return;
+  const gpu = c.gpu === "none" ? "no GPU" : c.gpu.toUpperCase();
+  const warn = $("warn").classList.contains("hidden") ? "" : "\n\nWarnings:\n" + $("warn").innerText;
+  const ok = await confirmBox("Launch desktop?",
+    `${s.machine} (${s.vcpu} vCPU / ${+s.ram_gb.toFixed(1)} GB, ${gpu})\n${c.region}, ${c.spot ? "Spot" : "on-demand"}, disk ${c.disk_gb} GB\n` +
+    `Image: ${$("image").selectedOptions[0].text}\n` +
+    `Storage: ${c.profile ? `profile ${c.profile} (home restored at boot, synced every 10 min and at teardown)` : "none: everything is gone at teardown"}\n\n` +
+    `≈ ${money(s.rates.fixed_hr, 3)}/h + data out ${money(s.rates.egress_gib)}/GiB\n` +
+    `Auto-deletes after ${c.hours} h. Stream reachable only from ${c.ip}.` + warn, "Launch");
+  if (ok) fire("launch", "/api/launch", c);
+};
+
+/* ---------- session ---------- */
+const STEPS = [["Boot", /booting|starting/], ["Install", /packages|firefox|installing/],
+               ["Home", /restoring|mounting/], ["Desktop", /configuring|waiting/], ["Ready", /^ready$/]];
+function renderSession() {
+  const s = S.session, live = !!s;
+  $("noSess").classList.toggle("hidden", live); $("liveSess").classList.toggle("hidden", !live);
+  if (!live) return;
+  $("ip").textContent = s.ip || "—";
+  $("copyip").disabled = !s.ip;
+  const gpu = s.gpu === "none" ? "no GPU" : s.gpu.toUpperCase();
+  $("chips").innerHTML = [s.machine, `${s.vcpu} vCPU / ${+(+s.ram_gb).toFixed(1)} GB`, gpu, s.spot ? "Spot" : "On-demand",
+    s.region + " · " + s.zone, s.res, `${s.mbps} Mbps`, s.status].map(x => `<span class="chip">${x}</span>`).join("") +
+    (s.wine && s.wine !== "off" ? `<span class="chip" style="${s.wine === "ready" ? "color:var(--good);border-color:#1f6a4b" :
+      /fail/.test(s.wine) ? "color:var(--bad)" : ""}">🍷 Wine: ${s.wine === "pending" ? "waiting for setup" : s.wine}</span>` : "") +
+    (s.apps ? `<span class="chip ${/^ready/.test(s.apps) ? "good" : /fail/.test(s.apps) ? "bad" : ""}">🧰 Apps: ${esc(s.apps)}</span>` : "") +
+    (s.packages ? `<span class="chip ${/fail/.test(s.packages) ? "bad" : ""}">📦 packages.txt: ${esc(s.packages)}</span>` : "") +
+    `<span class="chip">${s.image_name ? "💿 " + esc(s.image_name) : "💿 plain Ubuntu"}</span>` +
+    (s.profile ? `<span class="chip">🗂 profile ${esc(s.profile)}</span>` +
+      `<span class="chip ${/^(ok|on)/.test(s.sync || "") ? "good" : /fail|off/.test(s.sync || "") ? "bad" : ""}">⟳ sync: ${esc(s.sync || "waiting")}` +
+      `${s["sync-last"] ? " · last " + new Date(s["sync-last"]).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</span>` +
+      (+s["home-bytes"] > 10 * 2 ** 30 ? `<span class="chip warn" title="Every boot copies the synced home back; move big things you don't run to ~/Cloud">⚠ synced home ${gib(+s["home-bytes"])}: boot gets slower; keep big files in ~/Cloud</span>` :
+       s["home-bytes"] ? `<span class="chip">home ${gib(+s["home-bytes"])}</span>` : "") : "");
+  let idx = STEPS.findIndex(([, re]) => re.test(s.setup || ""));
+  const failed = (s.setup || "").startsWith("failed");
+  $("steps").innerHTML = STEPS.map(([n], i) =>
+    `<div class="step ${i < idx || (idx === 4) ? "done" : i === idx && !failed ? "now" : ""}"><div class="bar"></div>${n}</div>`).join("") +
+    (failed ? `<div class="step" style="color:var(--bad)">${s.setup}</div>` : "");
+  $("webui").textContent = s.webui ? "Close web UI" : "Sunshine web UI";
+}
+function tickClock() {
+  const s = S.session; if (!s) return;
+  const up = (Date.now() - Date.parse(s.created)) / 60000;
+  const left = s.deadline ? (Date.parse(s.deadline) - Date.now()) / 60000 : null;
+  const fixed = up / 60 * s.rates.fixed_hr, eg = S.cost ? S.cost.egress : 0;
+  $("money").innerHTML = money(fixed + eg) + "<small>so far</small>";
+  $("moneySub").textContent = `${money(s.rates.fixed_hr, 4)}/h running` + (S.cost ? ` · data measured at ${S.cost.at}` : "");
+  $("sUp").textContent = hm(up);
+  $("sLeft").textContent = left === null ? "—" : hm(left);
+  $("sOut").textContent = S.cost && S.cost.egress_gib != null ? `${S.cost.egress_gib.toFixed(2)} GiB` : "—";
+  $("sIn").textContent = S.cost && S.cost.ingress_gib != null ? `${S.cost.ingress_gib.toFixed(2)} GiB` : "—";
+}
+setInterval(tickClock, 1000);
+
+$("copyip").onclick = async () => {
+  const ip = S.session && S.session.ip; if (!ip) return;
+  try { await navigator.clipboard.writeText(ip); }
+  catch { const t = document.createElement("textarea"); t.value = ip; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); }
+  toast("IP copied");
+};
+/* Buttons tied to a background job: disabled (with a spinner) from the click until the job ends,
+   plus a short cooldown so a second click can't fire it again. The server also refuses duplicates. */
+const BTN_JOBS = { launch: "Launching VM", connect: "Connecting Moonlight", down: "Tearing down",
+  pairbtn: "Pairing with PIN", webui: "Opening Sunshine web UI", allowip: "Updating firewall to your IP",
+  serial: "Reading VM log", costnow: "Updating cost", pCreate: "Creating profile", iBuild: "Building image" };
+const COOLDOWN_MS = 3000;
+S.cool = {}; S.jobs = [];
+function fire(id, path, body = {}) {
+  S.cool[id] = Date.now() + COOLDOWN_MS;
+  applyButtons();
+  return api(path, body).catch(e => { toast(e.message); S.cool[id] = 0; applyButtons(); });
+}
+function applyButtons() {
+  // Recompute every button from scratch: allowed right now AND not busy (never left stuck).
+  const now = Date.now(), s = S.session, ready = !!s && s.setup === "ready";
+  const allowed = {
+    launch: !!S.init && !s && !S.jobs.includes("Tearing down"),
+    down: !S.jobs.includes("Launching VM"),
+    connect: ready, webui: ready, pairbtn: ready,
+    allowip: !!s, serial: !!s, costnow: !!s, pCreate: !!S.init, iBuild: !!S.init,
+  };
+  document.querySelectorAll("[data-job]").forEach(b => { b.disabled = S.jobs.length > 0 && S.jobs.some(j =>
+    ["Creating profile", "Deleting profile", "Downloading profile", "Building image", "Deleting image", "Launching VM", "Tearing down"].includes(j)); });
+  for (const [id, label] of Object.entries(BTN_JOBS)) {
+    const b = $(id); if (!b) continue;
+    const busy = S.jobs.includes(label) || (S.cool[id] || 0) > now;
+    b.classList.toggle("working", busy);
+    b.disabled = busy || !allowed[id];
+  }
+}
+setInterval(applyButtons, 500);
+$("connect").onclick = () => fire("connect", "/api/connect", { mbps: +$("mbps").value || 0 });
+$("webui").onclick = () => fire("webui", "/api/webui");
+$("serial").onclick = () => fire("serial", "/api/serial");
+$("costnow").onclick = () => fire("costnow", "/api/cost-now");
+$("allowip").onclick = () => fire("allowip", "/api/allow-ip", { ip: "" });
+$("pairbtn").onclick = () => fire("pairbtn", "/api/pair", { pin: $("pin").value.trim() });
+$("down").onclick = async () => {
+  const p = await api("/api/plan-down").catch(e => (toast(e.message), null)); if (!p) return;
+  if (!p.items.length) { toast("Nothing to delete"); return; }
+  const ok = await confirmBox("Tear down?", (p.final_sync ? `First: final sync of your home folder to profile ${p.final_sync} ` +
+    "(the desktop closes; the VM is deleted only once the sync is done).\n\n" : "") +
+    "Deletes ONLY these cloud-desk resources:\n\n" +
+    p.items.map(i => "• " + i).join("\n") + "\n\nThe VM and its disk are gone for good." +
+    (p.final_sync ? " Your storage profile stays." : ""), "Tear down", true);
+  if (ok) fire("down", "/api/down", { force: false });
+};
+async function offerForce(msg) {
+  const ok = await confirmBox("Final sync failed", msg + "\n\nThe VM is still running (and billing). Tear down anyway? " +
+    "Changes since the last successful sync are lost.", "Tear down without sync", true);
+  if (ok) fire("down", "/api/down", { force: true });
+}
+
+/* ---------- polling ---------- */
+async function poll() {
+  try {
+    const r = await api(`/api/state?since=${S.seq}`);
+    const busy = r.jobs.length;
+    $("busydot").className = "dot " + (busy ? "busy" : r.session ? (r.session.setup === "ready" ? "good" : "warn") : "");
+    $("busy").textContent = busy ? r.jobs[0] + "…" : r.session ? (r.session.setup === "ready" ? "Desktop ready" : "Setting up: " + (r.session.setup || "…")) : (r.ready ? "Idle" : "Loading…");
+    if (r.logs.length) {
+      for (const el of [$("log"), $("log2")]) {
+        const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
+        for (const l of r.logs) {
+          const div = document.createElement("div");
+          if (/^ERROR/.test(l.msg)) div.className = "err";
+          div.innerHTML = `<span class="t">${l.t}</span>`; div.appendChild(document.createTextNode(l.msg));
+          el.appendChild(div);
+        }
+        if (atEnd) el.scrollTop = el.scrollHeight;
+      }
+      for (const l of r.logs) if (/^ERROR: /.test(l.msg)) toast(l.msg.slice(7, 120));
+      S.seq = r.seq;
+    }
+    const STORE_JOBS = ["Creating profile", "Deleting profile", "Building image", "Deleting image"];
+    if ((S.jobs || []).some(j => STORE_JOBS.includes(j) && !r.jobs.includes(j))) { loadStorage(); loadChoices(true); }
+    if (r.sync_failed && !r.jobs.includes("Tearing down") && S.forceAsked !== r.sync_failed) {
+      S.forceAsked = r.sync_failed; offerForce(r.sync_failed);
+    }
+    if (r.my_ip && !$("myip").value) $("myip").value = r.my_ip;
+    S.session = r.session; S.cost = r.cost; S.jobs = r.jobs;
+    renderSession(); applyButtons(); tickClock();
+  } catch (e) { $("busy").textContent = "Disconnected"; }
+  setTimeout(poll, 1500);
+}
+
+/* ---------- storage ---------- */
+async function loadStorage() {
+  let v;
+  try { v = await api("/api/storage"); } catch (e) { $("profs").innerHTML = `<tr><td colspan="7" class="hint">${esc(e.message)}</td></tr>`; return; }
+  S.storage = v;
+  $("profs").innerHTML = v.profiles.map(p => `<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.region)}</td>
+    <td class="n">${gib(p.home_bytes)}</td><td class="n">${gib(p.cloud_bytes)}</td><td class="n">${money(p.month_usd, 3)}</td>
+    <td>${p.in_use ? '<span class="badge run">in use</span>' : p.ok ? '<span class="badge">ready</span>' : '<span class="badge" style="color:var(--bad)">broken: delete it</span>'}</td>
+    <td style="text-align:right;white-space:nowrap">
+      <button class="btn" data-job data-pull="${esc(p.name)}" title="Copy to this PC (costs egress)">⬇ Download</button>
+      <button class="btn danger" data-job data-del="${esc(p.name)}" ${p.in_use ? "disabled" : ""}>🗑 Delete</button></td></tr>`).join("") ||
+    `<tr><td colspan="7" class="hint" style="text-align:center;padding:20px">No profiles yet. Launches are throwaway until you create one.</td></tr>`;
+  $("profs").querySelectorAll("[data-del]").forEach(b => b.onclick = () => deleteProfile(b.dataset.del));
+  $("profs").querySelectorAll("[data-pull]").forEach(b => b.onclick = () => pullProfile(b.dataset.pull));
+  $("imgs").innerHTML = v.images.map(i => `<div class="imgrow"><div class="grow"><div class="nm">${esc(i.name)}</div>
+      <div class="hint">${esc(i.status)} · built ${esc(i.created)} (${i.age_days} days) · ${esc(i.location)} · ${i.archive_gib} GiB stored ≈ ${money(i.month_usd, 2)}/month</div>
+      ${i.stale.map(x => `<div class="stale">⚠ stale: ${esc(x)}. Rebuild to refresh.</div>`).join("")}</div>
+      <button class="btn danger" data-job data-idel="${esc(i.name)}">🗑 Delete</button></div>`).join("") ||
+    `<div class="hint">No image yet: launches install everything at boot (several minutes). Build one below.</div>`;
+  $("imgs").querySelectorAll("[data-idel]").forEach(b => b.onclick = async () => {
+    if (await confirmBox("Delete image?", `${b.dataset.idel}\n\nLaunches go back to installing everything at boot until you build a new one. ` +
+      "VMs already running are not affected.", "Delete", true)) fire("_idel", "/api/image-delete", { name: b.dataset.idel });
+  });
+  applyButtons();
+}
+$("pCreate").onclick = async () => {
+  const name = $("pName").value.trim().toLowerCase(), region = $("pRegion").value;
+  if (!/^[a-z]([a-z0-9-]{0,18}[a-z0-9])?$/.test(name)) { toast("Name: lowercase letters, digits or -, start with a letter"); return; }
+  const ok = await confirmBox("Create storage profile?", `${name} in ${region}\n\n• gs://cdesk-${name}-home-… (synced to your home folder)\n` +
+    `• gs://cdesk-${name}-cloud-… (~/Cloud and ~/Downloads)\n• a service account that can only use these two buckets\n\n` +
+    "Empty buckets cost nothing; you pay per GB stored (see the $/month column). No backups: deleted files are gone.", "Create");
+  if (ok) { fire("pCreate", "/api/profile-create", { name, region }); $("pName").value = ""; }
+};
+async function deleteProfile(name) {
+  const p = S.storage.profiles.find(x => x.name === name);
+  const typed = await confirmBox("Delete profile for good?", `This deletes BOTH buckets of ${name} (${p.region}) with every file in them ` +
+    `(home ${gib(p.home_bytes)}, cloud ${gib(p.cloud_bytes)}) and its service account. There are no backups.\n\nType the profile name to confirm:`,
+    "Delete everything", true, name);
+  if (typed === null || typed === false) return;
+  if (typed !== name) { toast("Name didn't match: nothing deleted"); return; }
+  fire("_pdel", "/api/profile-delete", { name, confirm: typed });
+}
+async function pullProfile(name) {
+  const p = S.storage.profiles.find(x => x.name === name), bytes = (p.home_bytes || 0) + (p.cloud_bytes || 0);
+  const ok = await confirmBox("Download profile to this PC?", `${name}: home ${gib(p.home_bytes)} + cloud ${gib(p.cloud_bytes)}\n` +
+    `→ Downloads\\cdesk-${name}\n\nInternet egress ≈ ${money(bytes / 2 ** 30 * p.egress_gib, 2)} (${money(p.egress_gib)}/GiB).`, "Download");
+  if (ok) fire("_ppull", "/api/profile-pull", { name, part: "both" });
+}
+$("iBuild").onclick = async () => {
+  const region = $("iRegion").value;
+  const e = await api(`/api/image-estimate?region=${region}`).catch(x => (toast(x.message), null)); if (!e) return;
+  const ok = await confirmBox("Build desktop image?", `Builder: spot n1-standard-4 + NVIDIA T4 in ${region} at ≈ ${money(e.fixed_hr, 3)}/h ` +
+    `for ~20–30 min (≈ ${money(e.est_usd, 2)}). It deletes itself when done (hard limit 2 h).\n\n` +
+    `Storing the image ≈ ${money(e.price_gib_mo, 3)}/GiB-month (roughly 5–12 GiB). The previous image is deleted after the new one is ready.\n\n` +
+    "Installs Steam, which accepts Valve's license agreement.", "Build");
+  if (ok) fire("iBuild", "/api/image-build", { region });
+};
+
+/* ---------- history ---------- */
+async function loadHistory() {
+  const rows = await api("/api/history").catch(() => []);
+  $("hist").innerHTML = rows.map(r => `<tr><td>${r.id}</td><td>${r.date}</td><td>${r.region}</td><td>${r.machine}</td>
+    <td>${r.spec}</td><td>${r.gpu}</td><td>${r.type}</td><td class="n">${r.duration}</td><td class="n">${r.out}</td>
+    <td class="n">${r.in}</td><td class="n">${money(r.total)}</td>
+    <td><span class="badge ${r.status === "running" ? "run" : ""}">${r.status}</span></td></tr>`).join("") ||
+    `<tr><td colspan="12" class="hint" style="text-align:center;padding:24px">No sessions yet.</td></tr>`;
+  const mins = rows.reduce((a, r) => { const m = r.duration.match(/(\d+)h(\d+)m/); return a + (m ? +m[1] * 60 + +m[2] : 0); }, 0);
+  $("hCount").textContent = rows.length; $("hTime").textContent = hm(mins);
+  $("hSpend").textContent = money(rows.reduce((a, r) => a + r.total, 0), 2);
+}
+
+boot(); poll();
+</script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+# Small end-to-end demo: cdesk exp run examples/hello/experiment.toml
+name = "hello-exp"
+
+[vm]
+machine = "e2-standard-2"
+spot = true
+region = "asia-south1"
+disk_gb = 20
+max_hours = 1          # hard cap: the VM deletes itself after 1 h no matter what
+linger_minutes = 15
+
+[deps]
+apt = ["jq"]
+pip = ["numpy"]
+
+[files]
+upload = ["."]
+exclude = ["runs", "__pycache__"]
+
+[build]
+cmd = "python -c 'import numpy; print(\"numpy\", numpy.__version__)' && jq --version"
+
+[run]
+cmd = "python train.py"
+env = { STEPS = "12", STEP_SECONDS = "5" }
+
+[output]
+files = ["results/**", "checkpoint.json"]
+dest = "runs/{name}-{ts}"
+sync_minutes = 1
+
+[stream]
+serve = 8765           # open http://127.0.0.1:8765 to watch live
+
+[spot]
+retries = 1

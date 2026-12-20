@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cloud-desk"
+version = "0.1.0"
+description = "Throwaway Ubuntu desktops and experiments on Google Cloud, with persistent storage and live cost tracking"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["cryptography>=42"]
+
+[project.optional-dependencies]
+gui = ["pywebview>=5"]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+cdesk = "clouddesk.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["clouddesk*"]
+
+[tool.setuptools.package-data]
+clouddesk = ["vm/*.sh", "gui/web/*.html"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E731", "B008"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["clouddesk"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

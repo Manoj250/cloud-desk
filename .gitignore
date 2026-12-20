@@ -1,0 +1,18 @@
+# local settings and state (session, history, Sunshine identity and keys)
+.env
+.state/
+
+# experiment results
+examples/*/runs/
+runs/
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
