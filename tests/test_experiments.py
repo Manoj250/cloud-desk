@@ -69,3 +69,30 @@ def test_websocket_frames_round_trip():
     for payload, mask in ((b"hello", False), (b"x" * 300, True), (b"y" * 70000, True)):
         op, data = stream.ws_read_frame(stream.Reader(Sock(stream.ws_frame(payload, mask))))
         assert (op, data) == (1, payload)
+
+
+class FakeConn:
+    def __init__(self, log: bytes):
+        self.log = log
+
+    def run(self, cmd, **kw):
+        import subprocess
+
+        offset = int(cmd.split("tail -c +")[1].split()[0]) - 1
+        return subprocess.CompletedProcess(cmd, 0, self.log[offset:], b"")
+
+
+def test_fetch_output_brings_back_a_never_attached_run(tmp_path):
+    from clouddesk.exp import runner
+
+    rec = {"dest": str(tmp_path)}
+    runner.fetch_output(rec, FakeConn(b"step 1\nstep 2\n"))
+    assert (tmp_path / "stdout.log").read_bytes() == b"step 1\nstep 2\n"
+
+
+def test_fetch_output_only_adds_what_is_missing(tmp_path):
+    from clouddesk.exp import runner
+
+    (tmp_path / "stdout.log").write_bytes(b"step 1\n")
+    runner.fetch_output({"dest": str(tmp_path)}, FakeConn(b"step 1\nstep 2\n"))
+    assert (tmp_path / "stdout.log").read_bytes() == b"step 1\nstep 2\n"

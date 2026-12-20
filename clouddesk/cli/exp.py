@@ -15,6 +15,7 @@ from .term import ask, confirm, emit
 
 def _interactive_drive(rec: dict) -> int | None:
     hub = stream.Hub(rec["job"], rec["id"])
+    common.say("Ctrl+C to detach (it keeps running) or abort.")
     try:
         while True:
             try:

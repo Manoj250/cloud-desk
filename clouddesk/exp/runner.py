@@ -217,7 +217,7 @@ def upload_and_start(rec: dict, conn: ssh.Conn) -> None:
         util.die(f"could not start the runner: {r.stderr.decode(errors='replace').strip()[-400:]}")
     rec.update(uploaded=True, state="running")
     records.save(rec)
-    common.say("started. Ctrl+C to detach (it keeps running) or abort.")
+    common.say("started.")
 
 
 def _terminal(status: str | None) -> bool:
@@ -260,9 +260,20 @@ def follow(rec: dict, conn: ssh.Conn, hub: stream.Hub) -> str:
         s.finish()
 
 
+def fetch_output(rec: dict, conn: ssh.Conn) -> None:
+    """Append the part of the VM's run.log not yet in stdout.log (all of it if the run was never attached)."""
+    local = Path(rec["dest"]) / "stdout.log"
+    offset = local.stat().st_size if local.exists() else 0
+    r = conn.run(f"tail -c +{offset + 1} {common.RLOG}/run.log", timeout=120)
+    if r.returncode == 0 and r.stdout:
+        with open(local, "ab") as f:
+            f.write(r.stdout)
+
+
 def collect(rec: dict, conn: ssh.Conn, status: str) -> dict:
     dest = Path(rec["dest"])
     pull_outputs(rec, conn, final=True)
+    fetch_output(rec, conn)
     r = conn.run(f"cat {common.RLOG}/setup.log", timeout=120)
     if r.returncode == 0:
         (dest / "setup.log").write_bytes(r.stdout)
