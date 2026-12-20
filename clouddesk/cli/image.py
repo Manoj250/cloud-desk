@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from .. import config, gcp, image, state
-from .prompt import confirm
+from .term import confirm, emit
 
 
 def cmd_ls(a) -> None:
     rows = image.describe_all(gcp.active_project())
+    if a.json:
+        return emit(rows)
     if not rows:
         print("no cdesk image yet: launches install everything at boot. Build one: cdesk image build")
         return
@@ -41,7 +43,9 @@ def cmd_rm(a) -> None:
 def add(sub) -> None:
     s = sub.add_parser("image", help="the pre-installed desktop image (fast launches)")
     ss = s.add_subparsers(dest="icmd", required=True)
-    ss.add_parser("ls", help="images with age, size, monthly cost, staleness").set_defaults(fn=cmd_ls)
+    x = ss.add_parser("ls", help="images with age, size, monthly cost, staleness")
+    x.add_argument("--json", action="store_true")
+    x.set_defaults(fn=cmd_ls)
     x = ss.add_parser("build", help="build a new image on a spot T4 (~25 min); keeps only the newest")
     x.add_argument("--region")
     x.add_argument("--zone")

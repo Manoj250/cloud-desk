@@ -11,7 +11,15 @@ _sink: Callable[[str], None] = print
 
 
 class CdeskError(Exception):
-    """An expected failure with a message meant for the user."""
+    """An expected failure with a message meant for the user. exit_code is the CLI's exit status."""
+
+    exit_code = 1
+
+
+class SetupFailed(CdeskError):
+    """The desktop VM reported a failed setup."""
+
+    exit_code = 2
 
 
 def die(msg: str):

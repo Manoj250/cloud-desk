@@ -62,6 +62,7 @@ SUNSHINE_DEB = env(
 SUNSHINE_SHA256 = env("CDESK_SUNSHINE_SHA256", "c38e9c705f650f8705f61702717e99bec34044c5028fcb8f23a08fe041292c21")
 
 DISK_GB = 30
+DEFAULT_MACHINE = {"none": "e2-standard-4", "t4": "n1-standard-4", "l4": "g2-standard-4"}
 STREAM_MBPS = 8
 BITRATES = [5, 8, 12, 15, 20, 30]
 

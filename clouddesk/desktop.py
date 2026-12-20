@@ -18,6 +18,8 @@ UBUNTU = ["--image-family=ubuntu-2404-lts-amd64", "--image-project=ubuntu-os-clo
 class SyncFailed(util.CdeskError):
     """The final home sync did not finish, so the VM was kept."""
 
+    exit_code = 3
+
 
 def _write(path: Path, text: str) -> Path:
     path.write_text(text, encoding="ascii", newline="\n")

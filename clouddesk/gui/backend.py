@@ -13,7 +13,6 @@ from .. import compute, config, costs, desktop, gcp, image, moonlight, pricing, 
 
 RESOLUTIONS = ["1280x720", "1600x900", "1920x1080"]
 GPU_LABELS = {"none": "None", "t4": "NVIDIA T4", "l4": "NVIDIA L4"}
-DEFAULT_MACHINE = {"none": "e2-standard-4", "t4": "n1-standard-4", "l4": "g2-standard-4"}
 VM_ATTRS = ("apps", "packages", "sync", "sync-last", "home-bytes", "image")
 LOG_KEEP = 500
 
@@ -138,7 +137,7 @@ class Backend:
                     {"machine": s.machine, "vcpu": s.vcpu, "ram_gb": s.ram_gb, "gpu_count": s.gpu_count, "rates": r}
                 )
         want = self.prefs.get("machine") if gpu == "none" else None
-        return {"specs": out, "default": want or DEFAULT_MACHINE[gpu]}
+        return {"specs": out, "default": want or config.DEFAULT_MACHINE[gpu]}
 
     def warnings(self, region, gpu, spot, machine) -> list[str]:
         return compute.quota_warnings(self.project, region, compute.find_spec(self.project, region, machine, gpu, spot))

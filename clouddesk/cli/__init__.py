@@ -6,7 +6,7 @@ import argparse
 import sys
 
 from .. import util
-from . import desktop, exp, image, storage
+from . import desktop, doctor, exp, image, storage, term
 
 DESCRIPTION = """Throwaway Ubuntu desktops and experiments on Google Cloud, with live cost tracking.
 
@@ -26,6 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("gui", help="open the desktop app").set_defaults(fn=_gui)
+    doctor.add(sub)
     desktop.add(sub)
     storage.add(sub)
     image.add(sub)
@@ -40,8 +41,10 @@ def main(argv: list[str] | None = None) -> None:
         except (AttributeError, ValueError):
             pass
     a = build_parser().parse_args(argv)
+    if getattr(a, "json", False):
+        term.json_mode()
     try:
         a.fn(a)
     except util.CdeskError as e:
         print(f"error: {e}", file=sys.stderr)
-        sys.exit(1)
+        sys.exit(e.exit_code)

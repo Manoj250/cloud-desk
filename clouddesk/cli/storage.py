@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from .. import config, gcp, pricing, state, storage, util
-from .prompt import ask, confirm, fmt_bytes
+from .term import ask, confirm, emit, fmt_bytes
 
 
 def cmd_ls(a) -> None:
     rows = storage.describe_all(gcp.active_project())
+    if a.json:
+        return emit(rows)
     if not rows:
         print(f"no storage profiles. Create one: cdesk storage create NAME --region {config.DEFAULT_REGION}")
         return
@@ -63,7 +65,9 @@ def cmd_pull(a) -> None:
 def add(sub) -> None:
     s = sub.add_parser("storage", help="storage profiles: persistent home + cloud folder")
     ss = s.add_subparsers(dest="scmd", required=True)
-    ss.add_parser("ls", help="profiles with sizes and monthly cost").set_defaults(fn=cmd_ls)
+    x = ss.add_parser("ls", help="profiles with sizes and monthly cost")
+    x.add_argument("--json", action="store_true")
+    x.set_defaults(fn=cmd_ls)
     x = ss.add_parser("create", help="create a profile (2 buckets + a service account) in a region")
     x.add_argument("name")
     x.add_argument("--region")

@@ -32,6 +32,7 @@ Throwaway Ubuntu desktops and experiment VMs on Google Cloud, streamed to your P
 - [Costs](#costs)
 - [Safety](#safety)
 - [Project layout](#project-layout)
+- [AI assistants](#ai-assistants)
 - [Development](#development)
 - [License](#license)
 
@@ -92,7 +93,15 @@ copy .env.example .env         # then set CDESK_PROJECT
 
 Local state (session, history, the fixed Sunshine identity and its key) stays in `.state/`, which is git-ignored.
 
-### 5. Optional: build the desktop image once
+### 5. Check the setup
+
+```powershell
+cdesk doctor
+```
+
+Each failed check comes with its fix.
+
+### 6. Optional: build the desktop image once
 
 ```powershell
 cdesk image build
@@ -119,8 +128,10 @@ The app is a local page served on `127.0.0.1` with a per-launch token, shown in 
 ## The command line
 
 ```text
+cdesk doctor              check gcloud, login, project, billing, APIs, quota, image, Moonlight
 cdesk prices              cheapest regions for a machine (creates nothing)
-cdesk up                  pick region and machine, create the desktop, then tick costs
+cdesk up                  create the desktop, wait until ready, then tick costs (--dry-run: price only)
+cdesk wait                wait for the running desktop's setup
 cdesk status | watch      the running desktop and its cost
 cdesk connect | pin PIN   open the desktop in Moonlight / pair with the PIN it shows
 cdesk allow-ip            point the stream firewall at your current IP
@@ -134,6 +145,7 @@ cdesk gui
 ```
 
 `cdesk` is installed by `pip install -e .`; `python -m clouddesk` works too. Every command has `-h`.
+Read commands take `--json`; `up --dry-run` and `down --dry-run` show what would happen without doing it.
 
 Cheapest regions for a machine:
 
@@ -355,14 +367,31 @@ clouddesk/
   pricing.py      billing catalog prices and hourly rates
   compute.py      regions, machine types, quotas, network, VM helpers
   desktop.py      desktop launch, final sync, teardown
+  doctor.py       setup checks
   storage.py      storage profiles
   image.py        the desktop image
   moonlight.py    Sunshine identity, Moonlight pairing and streaming
   costs.py        cost estimates and the history database
   state.py        the running session and saved preferences
+.claude/skills/  the cloud-desk skill for AI assistants (AGENTS.md points to it)
 examples/         experiment examples (hello, gpu)
 tests/            pytest suite (no cloud access needed)
 ```
+
+## AI assistants
+
+The repo ships a skill for AI coding assistants: [.claude/skills/cloud-desk](.claude/skills/cloud-desk/SKILL.md).
+Claude Code picks it up automatically; other tools read [AGENTS.md](AGENTS.md), which points to it. With it, an
+assistant checks the setup, prices a launch, asks before anything that costs money or deletes data, runs
+desktops and experiments, and confirms nothing is left billing.
+
+What makes the CLI easy to automate:
+
+- `--json` on every read command (`doctor`, `status`, `prices`, `history`, `storage ls`, `image ls`, `exp ls`);
+  progress goes to stderr, so stdout is one JSON document.
+- `up --dry-run` and `down --dry-run` show the plan; `-y` / `--json` never prompt.
+- `up --json` returns once the desktop is ready; `cdesk wait` does the same for a desktop that's already launching.
+- Exit codes: `0` done, `1` error, `2` desktop setup failed, `3` final sync failed (the VM was kept).
 
 ## Development
 

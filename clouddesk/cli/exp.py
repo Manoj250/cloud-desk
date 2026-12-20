@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .. import compute, config, desktop, gcp, pricing, state, util
 from ..exp import bundle, common, jobspec, records, runner, ssh, stream
-from .prompt import ask, confirm
+from .term import ask, confirm, emit
 
 
 def _interactive_drive(rec: dict) -> int | None:
@@ -174,6 +174,48 @@ def cmd_attach(a) -> None:
         sys.exit(code)
 
 
+def _rows(recs: list[dict], live: dict, limit: int) -> list[dict]:
+    live = dict(live)
+    rows = []
+    for rec in recs[:limit]:
+        v = live.pop(rec.get("vm"), None) if rec.get("vm") else None
+        vm = (v or {}).get("status", "-").lower()
+        if rec["state"] in ("running", "detached", "booting", "uploading") and not v:
+            vm = "gone"
+        cost = None
+        if v and rec.get("instance_id"):
+            hours = (util.now() - dt.datetime.fromisoformat(rec["created"])).total_seconds() / 3600
+            cost = round(hours * rec["rates"]["fixed_hr"], 4)
+        rows.append(
+            {
+                "id": rec["id"],
+                "name": rec["name"],
+                "state": rec["state"],
+                "vm": vm,
+                "machine": (rec.get("spec") or {}).get("machine"),
+                "started": rec["started"],
+                "cost_usd": cost,
+                "status": rec.get("status", ""),
+                "results": rec.get("dest"),
+            }
+        )
+    for name, v in live.items():
+        rows.append(
+            {
+                "id": None,
+                "name": name,
+                "state": "unknown",
+                "vm": v["status"].lower(),
+                "machine": v["machineType"].rsplit("/", 1)[-1],
+                "started": None,
+                "cost_usd": None,
+                "status": "no local record: `cdesk exp prune --all` removes it",
+                "results": None,
+            }
+        )
+    return rows
+
+
 def cmd_ls(a) -> None:
     project = gcp.active_project()
     live = {
@@ -183,31 +225,21 @@ def cmd_ls(a) -> None:
         )
         or []
     }
-    recs = records.records()
-    if not recs and not live:
+    rows = _rows(records.records(), live, a.limit)
+    if a.json:
+        return emit(rows)
+    if not rows:
         print("no experiments yet. Start with:  cdesk exp init")
         return
     print(f"{'id':26} {'state':10} {'vm':11} {'machine':16} {'started':16} {'cost~':>7}  status")
-    for rec in recs[: a.limit]:
-        v = live.pop(rec.get("vm"), None) if rec.get("vm") else None
-        vms = (v or {}).get("status", "-").lower()
-        if rec["state"] in ("running", "detached", "booting", "uploading") and not v:
-            vms = "gone"
-        cost = ""
-        if v and rec.get("instance_id"):
-            st = dt.datetime.fromisoformat(rec["created"])
-            cost = f"{(util.now() - st).total_seconds() / 3600 * rec['rates']['fixed_hr']:.3f}"
-        start = dt.datetime.fromisoformat(rec["started"]).astimezone().strftime("%Y-%m-%d %H:%M")
+    for r in rows:
+        start = dt.datetime.fromisoformat(r["started"]).astimezone().strftime("%Y-%m-%d %H:%M") if r["started"] else ""
+        cost = f"{r['cost_usd']:.3f}" if r["cost_usd"] is not None else ""
         print(
-            f"{rec['id']:26} {rec['state']:10} {vms:11} {(rec.get('spec') or {}).get('machine', '-'):16} "
-            f"{start:16} {cost:>7}  {rec.get('status', '')}"
+            f"{r['id'] or '(unknown)':26} {r['state']:10} {r['vm']:11} {r['machine'] or '-':16} {start:16} "
+            f"{cost:>7}  {r['status']}"
         )
-    for name, v in live.items():
-        print(
-            f"{'(unknown)':26} {'?':10} {v['status'].lower():11} {v['machineType'].rsplit('/', 1)[-1]:16} "
-            f"{'':16} {'':>7}  VM {name} has no local record: `exp prune --all` removes it"
-        )
-    if any(r["state"] == "detached" for r in recs):
+    if any(r["state"] == "detached" for r in rows):
         print("\nreattach with: cdesk exp attach <id>")
 
 
@@ -300,6 +332,7 @@ def add(sub) -> None:
     s.set_defaults(fn=cmd_run)
     s = es.add_parser("ls", help="experiments, their VMs and state")
     s.add_argument("--limit", type=int, default=30)
+    s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_ls)
     s = es.add_parser("attach", help="resume streaming; collect + prune when it ends")
     s.add_argument("id")

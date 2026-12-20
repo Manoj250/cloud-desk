@@ -1,6 +1,6 @@
 import pytest
 
-from clouddesk.cli import build_parser, prompt
+from clouddesk.cli import build_parser, term
 
 
 @pytest.mark.parametrize(
@@ -28,12 +28,12 @@ def test_help_exits_cleanly():
 
 @pytest.mark.parametrize("n, text", [(None, "?"), (10, "10 B"), (2048, "2.0 KiB"), (3 * 2**30, "3.0 GiB")])
 def test_fmt_bytes(n, text):
-    assert prompt.fmt_bytes(n) == text
+    assert term.fmt_bytes(n) == text
 
 
 def test_confirm(monkeypatch):
     monkeypatch.setattr("builtins.input", lambda _: "yes")
-    assert prompt.confirm("ok?")
+    assert term.confirm("ok?")
     monkeypatch.setattr("builtins.input", lambda _: "")
-    assert not prompt.confirm("ok?")
-    assert prompt.confirm("ok?", yes=True)
+    assert not term.confirm("ok?")
+    assert term.confirm("ok?", yes=True)
