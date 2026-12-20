@@ -171,6 +171,26 @@ verified: nothing created by cloud-desk remains. Nothing of ours is billing.
 
 `cdesk up` without flags asks for the region and machine with a menu.
 
+### Machines and their lifecycle
+
+| Use | Command | Spot $/hr (Mumbai) |
+|---|---|---|
+| Throwaway CPU desktop | `cdesk up --machine e2-standard-4 --spot --hours 2 -y` | 0.104 |
+| More CPU | `cdesk up --machine e2-standard-8 --spot -y` | ~0.20 |
+| Gaming / GPU apps (T4) | `cdesk up --gpu t4 --machine n1-standard-4 --spot --res 1920x1080 --mbps 20 --disk 150 --profile main -y` | 0.239 |
+| Faster GPU (L4) | `cdesk up --gpu l4 --machine g2-standard-4 --spot --mbps 20 -y` | 0.399 |
+| No reclaims | leave out `--spot` (about 1.6-3x the price) | |
+| Plain Ubuntu, no image | add `--image none` (installs at boot, 5-8 min) | |
+
+```text
+cdesk up ...         create  ->  boot  ->  restore home (profile)  ->  ready        (~1-2 min from the image)
+cdesk connect        stream it; cdesk status / watch for the running cost
+cdesk down           final sync (profile)  ->  delete VM and network  ->  verify
+```
+
+A desktop also ends by itself: at `--hours` it is deleted, and a spot VM can be reclaimed by Google at any
+time (a profile gets a last ~30 s sync). The next `cdesk up` or `cdesk down` closes its cost record.
+
 ## Storage profiles
 
 A profile is a name, a region and two Cloud Storage buckets, plus a service account that may only use them:
@@ -195,10 +215,22 @@ cdesk storage rm main                    # type the name to confirm; deletes eve
 - **Spot reclaim**: Google gives ~30 s; a shutdown script uploads what changed since the last sync.
 - **Not synced**: `~/NoSync`, caches, Trash, and Steam's game files (`steamapps/common`), which are
   re-downloaded each session. Proton saves in `steamapps/compatdata` are synced.
-- **Extra packages**: list apt package names in `~/.cdesk/packages.txt`; they're installed at every boot.
 - **Keep the synced home small** (the GUI warns past 10 GiB): it is copied back at every boot.
   Put large files in `~/Cloud`.
 - A profile's VM must run in the profile's region (same-region traffic to the buckets is free).
+
+### Your own packages: `~/.cdesk/packages.txt`
+
+```text
+# one apt package per line, comments allowed
+gimp
+obs-studio
+```
+
+Put this file in the desktop's home folder. It is synced with the profile, and at every boot the packages are
+installed after the desktop is ready (the session shows `packages.txt: ready (2)` or the error). Needs a
+profile, and adds install time to each boot; for tools you always want, add them to `clouddesk/vm/provision.sh`
+and rebuild the image.
 
 ## The desktop image
 
@@ -206,10 +238,19 @@ cdesk storage rm main                    # type the name to confirm; deletes eve
 and checked on a real GPU), saves the disk as `cdesk-desktop-<date>`, deletes the builder, and deletes the
 previous image. Launches use the newest image automatically (`--image none` for plain Ubuntu).
 
-Inside: Ubuntu 24.04, KDE Plasma 5.27 (X11), Firefox, Sunshine, the NVIDIA driver with NVENC and 32-bit GL
-libraries, Wine 9 + winetricks, VS Code, Steam, Okular, Gwenview, VLC, Kate, Ark, 7-Zip/unar, Spectacle,
-Filelight, htop, git, rclone and gcsfuse. Nothing personal is in it: the Sunshine identity, passwords and
-profile credentials are applied per launch. Installing Steam accepts Valve's license; you sign in on the desktop.
+### What's in it
+
+| Layer | Where | Contents |
+|---|---|---|
+| Base | Google's `ubuntu-2404-lts-amd64` | Ubuntu 24.04 LTS, Google guest agent, cloud-init, OpenSSH, Python 3 |
+| Desktop | `provision.sh` | KDE Plasma 5.27 (X11), Konsole, Dolphin, Xorg virtual display, PulseAudio, Firefox (Mozilla repo), Sunshine (pinned, checksum) |
+| GPU | `provision.sh` | NVIDIA driver, Xorg driver, NVENC, 32-bit GL (unused on CPU VMs) |
+| Apps | `provision.sh` | Wine 9 + winetricks, VS Code, Steam, Okular, Gwenview, VLC, Kate, Ark, 7-Zip, unar, Spectacle, Filelight, htop, git |
+| Storage | `provision.sh` | rclone, gcsfuse, fuse3 |
+| Per launch | `startup.sh` | resolution, Sunshine identity and password, profile restore/sync/mount, `packages.txt` |
+
+Nothing personal is baked in; the last row is applied at each launch. Installing Steam accepts Valve's
+license; you sign in on the desktop.
 
 `cdesk image ls` flags an image as stale after 30 days, when `clouddesk/vm/provision.sh` changes, or when the
 pinned Sunshine version changes.
@@ -232,10 +273,47 @@ outputs     results/**, checkpoint.json  -> examples/hello/runs/{name}-{ts}  (sy
 ```
 
 The VM uploads your files, installs dependencies, runs the command and streams its output; the outputs come back
-to `runs/`, and the VM is deleted. It deletes itself at `max_hours` whatever happens; if your PC goes away, it
+to `runs/`, and the VM is deleted. Experiment VMs use plain Ubuntu, not the desktop image. It deletes itself at `max_hours` whatever happens; if your PC goes away, it
 waits `linger_minutes` for you (`cdesk exp attach ID`) and then powers off. A reclaimed spot VM is recreated
 with the outputs synced so far, so checkpointing jobs resume. Output can also be streamed to a websocket or a
 local live page (`[stream]`).
+
+### Quick calculations on any machine
+
+Ask for a size instead of a machine and the cheapest fit is picked from live prices:
+
+```toml
+# 32+ vCPUs for half an hour, cheapest of four families
+[vm]
+vcpu = 32
+family = ["e2", "n2d", "c2d", "c3d"]
+spot = true
+max_hours = 0.5
+
+[run]
+cmd = "python crunch.py"
+
+[output]
+files = ["results/**"]
+```
+
+In Mumbai this picks `c2d-highcpu-32` at $0.28/hr spot: at most $0.14 for the half-hour cap.
+
+| Job | `[vm]` |
+|---|---|
+| Lots of memory | `ram_gb = 256`, `family = ["n2", "n2d"]` |
+| GPU (driver installed for you) | `machine = "n1-standard-8"`, `gpu = "t4"` |
+| Bigger GPU | `machine = "g2-standard-8"`, `gpu = "l4"` |
+| Must not be interrupted | `spot = false` |
+
+```text
+cdesk exp run spec.toml --dry-run   plan and price, creates nothing
+cdesk exp run spec.toml             create -> upload -> install -> run (streams) -> collect -> delete
+  Ctrl+C                            detach (keeps running) or abort (collect what exists, delete)
+cdesk exp attach ID                 reconnect, then collect and delete
+cdesk exp ls | logs ID | stop ID    list, local output, stop now
+cdesk exp prune                     delete finished or forgotten experiment VMs
+```
 
 ## Costs
 
