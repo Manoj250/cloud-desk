@@ -18,7 +18,11 @@
 | `down` | final sync, deletes everything cloud-desk made, verifies | `--dry-run`, `--json`, `-y`, `--all`, `--skip-sync` |
 | `storage ls / create / rm / pull` | storage profiles | `--json` (ls), `--region`, `--part`, `--to`, `-y` |
 | `image ls / build / rm` | the desktop image | `--json` (ls), `--region`, `-y` |
-| `exp init / run / ls / attach / logs / stop / prune` | experiments | `--dry-run`, `--detach`, `-y`, `--json` (ls), `--all` |
+| `exp init [DIR]` | writes a commented experiment.toml | |
+| `exp run SPEC` | plans, creates, runs, streams, collects, deletes | `--dry-run`, `--detach`, `-y`, `--json` (with `--dry-run` or `--detach`), `-v` |
+| `exp status ID` | live phase, exit code, cost (from the VM, no SSH) | `--json` |
+| `exp attach ID` | streams until done, then collects and deletes | |
+| `exp ls / logs ID / stop ID / prune [ID]` | list, local output, stop now, delete leftover VMs | `--json` (ls), `--setup` (logs), `--all`, `-y` |
 | `gui` | the desktop app | |
 
 Without `--machine`, an automated `up` (`-y`, `--json`, `--dry-run`) uses `e2-standard-4`, `n1-standard-4` (T4)
@@ -64,6 +68,17 @@ month_usd, price_gib_mo, egress_gib`.
 stale` (list of reasons; empty when current).
 
 `exp ls --json`: per experiment `id, name, state, vm, machine, started, cost_usd, status, results`.
+
+`exp status ID --json`: `id, name, state, vm` (running, terminated, gone...), `phase` (what the VM reports:
+`setup: packages`, `setup: nvidia driver ...`, `building`, `running`, `done`, `failed: ...`), `exit`
+(null until it ends), `machine, deadline, cost_usd, results`.
+
+`exp run --dry-run --json`: `name, machine, vcpu, ram_gb, gpu, gpu_count, spot, region, disk_gb, max_hours,
+fixed_hr, max_fixed_usd, upload_files, upload_bytes, outputs, stream`. `exp run -y --detach --json`:
+`id, state, vm, results`.
+
+`<results>/result.json`: `name, id, exit, status, machine, gpu, spot, region, attempts, started, ended,
+wall_minutes, est_cost_usd_last_vm, outputs`.
 `state` is one of planned, booting, uploading, running, detached, collecting, done, failed, pruned.
 
 `history --json`: per session `id, date, kind (desktop|exp|imgbuild), name, region, machine, spec, gpu, type,
@@ -88,8 +103,11 @@ duration, out, in, total, status`.
 | `[build]` | `cmd` | runs once before `run` |
 | `[run]` | `cmd`, `env` | required; env also gets `CDESK_ATTEMPT`, `CDESK_RESUMED`, `CDESK_EXP`, `CDESK_ID`, `CDESK_WORKDIR` |
 | `[output]` | `files`, `dest`, `sync_minutes` | globs copied back to `dest` (default `runs/{name}-{ts}`); periodic pulls (default 10 on spot) |
-| `[stream]` | `websocket`, `headers`, `serve` | push output lines to a websocket, or serve a live page on a local port |
+| `[stream]` | `websocket`, `headers`, `serve`, `serve_host` | push output lines to a websocket, and/or serve a live page and websocket on a local port (`serve_host` default `127.0.0.1`); only while attached |
 | `[spot]` | `retries`, `fallback_on_demand` | reclaim handling |
+
+Stream messages are JSON with `type` (`line`, `status`, `end`), `exp` (ID) and `t` (UTC), plus `line`,
+`status`, or `exit`/`status`/`outputs`.
 
 The job runs in `/opt/exp` as user `exp`. With `CDESK_RESUMED=1`, outputs synced before a reclaim are back in
 the workdir, so checkpointing jobs can resume.

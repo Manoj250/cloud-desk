@@ -21,7 +21,7 @@ status() { echo "$1" > "$C/status"; ga exp "$1"; echo "==> [cdesk] $(date -u +%H
 quiet()  { "$@" >>"$L/setup.log" 2>&1; }
 
 # shellcheck source=/dev/null
-. "$C/job.env"   # APT=(...) PIP=(...) REQS GPU LINGER_MIN (shell-quoted by exp.py)
+. "$C/job.env"   # APT=(...) PIP=(...) REQS GPU LINGER_MIN (shell-quoted by cdesk)
 
 linger() {
   for ((i = 0; i < LINGER_MIN * 6; i++)); do

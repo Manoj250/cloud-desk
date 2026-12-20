@@ -93,15 +93,21 @@ files = ["results/**"]
 ```
 
 ```bash
-cdesk exp run experiment.toml --dry-run      # machine and price; creates nothing
-cdesk exp run experiment.toml -y --detach    # after the user says yes; returns once it's running
-cdesk exp ls --json                          # state, VM, cost so far, results folder
-cdesk exp attach ID                          # blocks until done, then collects and deletes the VM
-cdesk exp logs ID                            # local copy of its output
+cdesk exp run experiment.toml --dry-run --json      # machine, price, upload size; creates nothing
+cdesk exp run experiment.toml -y --detach --json    # after the user says yes; prints {"id", "results"}
+cdesk exp status ID --json                          # live phase ("setup: ...", "running", "done",
+                                                    # "failed: ..."), exit code, cost so far; no SSH
+cdesk exp attach ID                                 # streams until done, then collects and deletes the VM
 ```
 
-Run `attach` in the background; it can take as long as the job. Outputs land in the folder given by `results`
-in `exp ls --json`, together with `stdout.log` and `result.json`.
+- Poll `exp status` (every minute or two) while it runs; when `phase` is `done` or starts with `failed`,
+  run `cdesk exp attach ID` to collect the outputs and delete the VM. Run `attach` in the background.
+- Results: `<results>/outputs/` (the `[output] files`), `stdout.log`, `setup.log` (installs) and `result.json`
+  (exit code, status, wall time, estimated cost).
+- `exp logs ID` shows only the local copy, which grows while attached.
+- Live output for the user: `[stream] serve = 8765` gives them a page at `http://127.0.0.1:8765` during an
+  attached run; `[stream] websocket` pushes each line to their endpoint.
+- The job must checkpoint to survive spot reclaims: when `CDESK_RESUMED=1`, read the files it saved earlier.
 
 ## When something fails
 

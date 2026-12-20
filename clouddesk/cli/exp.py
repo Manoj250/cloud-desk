@@ -8,7 +8,7 @@ import socket
 import sys
 from pathlib import Path
 
-from .. import compute, config, desktop, gcp, pricing, state, util
+from .. import compute, config, costs, desktop, gcp, pricing, state, util
 from ..exp import bundle, common, jobspec, records, runner, ssh, stream
 from .term import ask, confirm, emit
 
@@ -121,27 +121,55 @@ def _run_detached(rec: dict, j: dict, skus, dest: str | None) -> None:
         hub.close()
 
 
+def _plan_json(j: dict, spec, r: dict, files: list, size: int) -> dict:
+    return {
+        "name": j["name"],
+        "machine": spec.machine,
+        "vcpu": spec.vcpu,
+        "ram_gb": spec.ram_gb,
+        "gpu": spec.gpu,
+        "gpu_count": spec.gpu_count if spec.gpu != "none" else 0,
+        "spot": spec.spot,
+        "region": j["region"],
+        "disk_gb": j["disk_gb"],
+        "max_hours": j["max_hours"],
+        "fixed_hr": r["fixed_hr"],
+        "max_fixed_usd": round(r["fixed_hr"] * j["max_hours"], 4),
+        "upload_files": len(files),
+        "upload_bytes": size,
+        "outputs": j["outputs"],
+        "stream": {"websocket": j["ws_url"], "serve": j["ws_serve"]},
+    }
+
+
 def cmd_run(a) -> None:
+    if a.json and not (a.dry_run or a.detach):
+        util.die("--json needs --dry-run or --detach (an attached run streams text)")
     j = jobspec.load_spec(a.spec)
     project = gcp.active_project()
     skus = pricing.catalog()
-    dest = state.prefs().get("egress_dest")
+    dest = config.env("CDESK_EGRESS_DEST") or state.prefs().get("egress_dest")
     spec, r = jobspec.resolve_machine(j, project, skus, dest)
     files = bundle.bundle_files(j)
     size = sum(f.stat().st_size for f, _ in files)
-    _print_plan(j, spec, r, files, size, project)
+    if a.json and a.dry_run:
+        return emit(_plan_json(j, spec, r, files, size))
+    if not a.json:
+        _print_plan(j, spec, r, files, size, project)
     if a.dry_run:
         if a.verbose:
             for _, rel in files:
                 print("   ", rel)
         print("\n(dry run: nothing created)")
         return
-    if not confirm("\nCreate the VM and run it?", a.yes):
+    if not confirm("\nCreate the VM and run it?", a.yes or a.json):
         return
     rec = records.new_record(j, project)
     common.say(f"id {rec['id']}  (results -> {rec['dest']})")
     if a.detach:
         _run_detached(rec, j, skus, dest)
+        if a.json:
+            emit({"id": rec["id"], "state": rec["state"], "vm": rec["vm"], "results": rec["dest"]})
         return
     try:
         code = _interactive_drive(rec)
@@ -156,6 +184,36 @@ def cmd_run(a) -> None:
         raise
     if code not in (0, None):
         sys.exit(code)
+
+
+def exp_status(rec: dict) -> dict:
+    """An experiment's live state: the VM reports its phase and exit code without SSH."""
+    vm = records.describe(rec) if rec.get("vm") else None
+    ga = records.guest(rec) if vm else {}
+    cost = None
+    if vm and rec.get("instance_id"):
+        cost = round(costs.cost_now(rec, record=False)["total"], 4)
+    exit_code = ga.get("exit", rec.get("exit"))
+    return {
+        "id": rec["id"],
+        "name": rec["name"],
+        "state": rec["state"],
+        "vm": vm["status"].lower() if vm else ("gone" if rec.get("vm") else None),
+        "phase": ga.get("exp") or rec.get("status"),
+        "exit": int(exit_code) if str(exit_code).lstrip("-").isdigit() else None,
+        "machine": (rec.get("spec") or {}).get("machine"),
+        "deadline": rec.get("deadline"),
+        "cost_usd": cost,
+        "results": rec["dest"],
+    }
+
+
+def cmd_status(a) -> None:
+    s = exp_status(records.load(a.id))
+    if a.json:
+        return emit(s)
+    for k, v in s.items():
+        print(f"{k:9} {v}")
 
 
 def cmd_attach(a) -> None:
@@ -328,12 +386,17 @@ def add(sub) -> None:
     s.add_argument("--dry-run", action="store_true", help="show the plan and price; create nothing")
     s.add_argument("-v", "--verbose", action="store_true", help="with --dry-run: list the files to upload")
     s.add_argument("--detach", action="store_true", help="start it and return (attach later)")
+    s.add_argument("--json", action="store_true", help="with --dry-run or --detach: JSON result, no prompts")
     s.add_argument("-y", "--yes", action="store_true")
     s.set_defaults(fn=cmd_run)
     s = es.add_parser("ls", help="experiments, their VMs and state")
     s.add_argument("--limit", type=int, default=30)
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_ls)
+    s = es.add_parser("status", help="live phase and exit code from the VM (no SSH)")
+    s.add_argument("id")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_status)
     s = es.add_parser("attach", help="resume streaming; collect + prune when it ends")
     s.add_argument("id")
     s.set_defaults(fn=cmd_attach)

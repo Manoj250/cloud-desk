@@ -102,3 +102,33 @@ def test_doctor_api_checks(fake_gcloud):
     assert checks["api compute.googleapis.com"].ok
     monitoring = checks["api monitoring.googleapis.com"]
     assert not monitoring.ok and not monitoring.required and "services enable" in monitoring.fix
+
+
+def test_exp_status_reads_the_vm_without_ssh(capsys, monkeypatch):
+    from clouddesk import costs
+    from clouddesk.exp import records
+
+    rec = {
+        "id": "crunch-ab12",
+        "name": "crunch",
+        "state": "detached",
+        "vm": "cdesk-exp-crunch-ab12",
+        "zone": "z",
+        "project": "p",
+        "instance_id": "9",
+        "spec": {"machine": "c2d-highcpu-32"},
+        "deadline": "d",
+        "dest": "runs/x",
+    }
+    monkeypatch.setattr(records, "load", lambda exp_id: rec)
+    monkeypatch.setattr(records, "describe", lambda r: {"status": "RUNNING"})
+    monkeypatch.setattr(records, "guest", lambda r: {"exp": "done", "exit": "0"})
+    monkeypatch.setattr(costs, "cost_now", lambda r, record=False: {"total": 0.0712})
+    code, out = run(capsys, "exp", "status", "crunch", "--json")
+    s = json.loads(out)
+    assert code == 0 and s["phase"] == "done" and s["exit"] == 0 and s["vm"] == "running" and s["cost_usd"] == 0.0712
+
+
+def test_exp_run_json_needs_dry_run_or_detach(capsys):
+    code, _ = run(capsys, "exp", "run", "examples/hello/experiment.toml", "--json")
+    assert code == 1

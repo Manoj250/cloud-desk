@@ -269,10 +269,12 @@ pinned Sunshine version changes.
 
 ## Experiments
 
+Run a script on a throwaway VM from a small `experiment.toml`; outputs come back, the VM goes away.
+
 ```powershell
-cdesk exp init my-exp                                   # writes my-exp/experiment.toml
-cdesk exp run examples/hello/experiment.toml --dry-run  # plan and price, creates nothing
-cdesk exp run examples/hello/experiment.toml
+cdesk exp init my-exp                                   # writes my-exp/experiment.toml (commented template)
+cdesk exp run examples/hello/experiment.toml --dry-run  # machine and price; creates nothing
+cdesk exp run examples/hello/experiment.toml            # runs and streams; Ctrl+C to detach or abort
 ```
 
 ```text
@@ -282,13 +284,27 @@ price       $0.0541/hr  ->  at most $0.05 for the 1 h hard cap (+ small egress)
 deps        apt: jq | pip: numpy
 run         python train.py
 outputs     results/**, checkpoint.json  -> examples/hello/runs/{name}-{ts}  (synced every 1 min)
+stream      serve :8765
 ```
 
-The VM uploads your files, installs dependencies, runs the command and streams its output; the outputs come back
-to `runs/`, and the VM is deleted. Experiment VMs use plain Ubuntu, not the desktop image. It deletes itself at `max_hours` whatever happens; if your PC goes away, it
-waits `linger_minutes` for you (`cdesk exp attach ID`) and then powers off. A reclaimed spot VM is recreated
-with the outputs synced so far, so checkpointing jobs resume. Output can also be streamed to a websocket or a
-local live page (`[stream]`).
+### What happens
+
+1. **Plan**: the machine is picked (exact, or the cheapest fit for `vcpu`/`ram_gb`) and priced.
+2. **VM**: plain Ubuntu (not the desktop image), no service account, SSH only through IAP with a throwaway key.
+3. **Upload**: your files (minus `exclude`) go to `/opt/exp`.
+4. **Setup**, logged to `setup.log`: apt packages, the NVIDIA driver for a `gpu`, a venv with `pip` /
+   `requirements`, then your `setup` shell as root.
+5. **Build and run** as user `exp` in `/opt/exp`, with the venv on `PATH`, your `env`, and `CDESK_EXP`,
+   `CDESK_ID`, `CDESK_WORKDIR`, `CDESK_ATTEMPT`, `CDESK_RESUMED`.
+6. **Collect**: files matching `[output] files` are copied to `runs/<name>-<time>/outputs/`, also every
+   `sync_minutes` while running. Next to them: `stdout.log`, `setup.log` and `result.json` (exit code, status,
+   machine, attempts, wall time, estimated cost, output list).
+7. **Delete**: the VM goes, and the network too if nothing else uses it.
+
+Safety nets: the VM deletes itself at `max_hours` no matter what. If your PC goes away, the job keeps running,
+then the VM waits `linger_minutes` for a collector and powers off (only its disk bills). A reclaimed spot VM is
+recreated (`[spot] retries`) with the outputs synced so far put back, so a checkpointing job resumes
+(`CDESK_RESUMED=1`); `fallback_on_demand` switches to on-demand when spot is unavailable.
 
 ### Quick calculations on any machine
 
@@ -318,13 +334,34 @@ In Mumbai this picks `c2d-highcpu-32` at $0.28/hr spot: at most $0.14 for the ha
 | Bigger GPU | `machine = "g2-standard-8"`, `gpu = "l4"` |
 | Must not be interrupted | `spot = false` |
 
+### Watching the output
+
+While a run is attached (`exp run` without `--detach`, or `exp attach`), each output line goes to the terminal,
+to `stdout.log`, and to `[stream]`:
+
+```toml
+[stream]
+serve = 8765                                  # live page at http://127.0.0.1:8765 (late viewers get the backlog)
+# serve_host = "0.0.0.0"                      # to watch from another device on your network
+# websocket = "wss://example.com/ingest"      # push each line to your own endpoint
+# headers = { Authorization = "Bearer ..." }
+```
+
+Messages are JSON: `{"type": "line", "line": ...}`, `{"type": "status", "status": ...}` and
+`{"type": "end", "exit": ..., "status": ..., "outputs": ...}`, each with `exp` (the ID) and `t` (UTC time).
+The push reconnects with backoff. A detached run streams nothing until you attach.
+
+### Commands
+
 ```text
-cdesk exp run spec.toml --dry-run   plan and price, creates nothing
-cdesk exp run spec.toml             create -> upload -> install -> run (streams) -> collect -> delete
-  Ctrl+C                            detach (keeps running) or abort (collect what exists, delete)
-cdesk exp attach ID                 reconnect, then collect and delete
-cdesk exp ls | logs ID | stop ID    list, local output, stop now
-cdesk exp prune                     delete finished or forgotten experiment VMs
+cdesk exp run spec.toml --dry-run [--json]   plan and price
+cdesk exp run spec.toml -y --detach [--json] start it and return (prints the ID)
+cdesk exp status ID [--json]                 live phase and exit code from the VM, cost so far (no SSH)
+cdesk exp attach ID                          stream until it ends, then collect and delete
+cdesk exp ls [--json]                        all experiments: state, VM, cost, results folder
+cdesk exp logs ID [--setup]                  the local copy of its output
+cdesk exp stop ID                            stop now, collect what exists, delete the VM
+cdesk exp prune [ID | --all]                 delete finished or forgotten experiment VMs
 ```
 
 ## Costs
@@ -387,9 +424,11 @@ desktops and experiments, and confirms nothing is left billing.
 
 What makes the CLI easy to automate:
 
-- `--json` on every read command (`doctor`, `status`, `prices`, `history`, `storage ls`, `image ls`, `exp ls`);
+- `--json` on every read command (`doctor`, `status`, `prices`, `history`, `storage ls`, `image ls`, `exp ls`,
+  `exp status`);
   progress goes to stderr, so stdout is one JSON document.
-- `up --dry-run` and `down --dry-run` show the plan; `-y` / `--json` never prompt.
+- `up --dry-run`, `down --dry-run` and `exp run --dry-run` show the plan; `-y` / `--json` never prompt.
+- `exp run -y --detach --json` starts an experiment and prints its ID; `exp status ID --json` follows it.
 - `up --json` returns once the desktop is ready; `cdesk wait` does the same for a desktop that's already launching.
 - Exit codes: `0` done, `1` error, `2` desktop setup failed, `3` final sync failed (the VM was kept).
 
