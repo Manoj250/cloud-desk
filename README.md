@@ -33,6 +33,7 @@ Throwaway Ubuntu desktops and experiment VMs on Google Cloud, streamed to your P
 - [Safety](#safety)
 - [Project layout](#project-layout)
 - [Development](#development)
+- [License](#license)
 
 ## Setup
 
@@ -294,3 +295,7 @@ ruff check . && ruff format --check .
 ```
 
 The tests use a fake `gcloud`, so they never touch Google Cloud.
+
+## License
+
+[MIT](LICENSE)
